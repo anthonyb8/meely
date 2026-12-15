@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- A bowl seen from the side, steam rising, in the app's gruvbox colours. -->
+  <rect width="512" height="512" rx="112" fill="#292828"/>
+  <path d="M96 256h320a160 160 0 0 1-320 0z" fill="#a9b665"/>
+  <rect x="176" y="404" width="160" height="28" rx="14" fill="#a9b665"/>
+  <g fill="none" stroke="#d8a657" stroke-width="24" stroke-linecap="round">
+    <path d="M200 200c-20-24 20-40 0-72"/>
+    <path d="M256 200c-20-24 20-40 0-72"/>
+    <path d="M312 200c-20-24 20-40 0-72"/>
+  </g>
+</svg>
