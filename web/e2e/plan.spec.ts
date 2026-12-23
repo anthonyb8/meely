@@ -57,10 +57,12 @@ test("a week is filled and scaled until its meals are covered", async ({ page },
   await shot(page, info.outputPath("plan.png"));
 
   // Quick taps all count, and one fewer than one takes the recipe out.
+  library.plans.slow = 80;
   const more = chilli.getByRole("button", { name: "One more" });
   await more.click();
   await more.click();
   await expect(chilli).toContainText("×4");
+  library.plans.slow = 0;
   const pasta = page.getByRole("group", { name: "Batches of Lemon pasta" });
   await pasta.getByRole("button", { name: "One fewer" }).click();
   await expect(pasta).toHaveCount(0);

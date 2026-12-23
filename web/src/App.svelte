@@ -9,6 +9,7 @@
   import Imports from "./screens/Imports.svelte";
   import Ingredient from "./screens/Ingredient.svelte";
   import Library from "./screens/Library.svelte";
+  import Pantry from "./screens/Pantry.svelte";
   import Plan from "./screens/Plan.svelte";
   import Recipe from "./screens/Recipe.svelte";
   import RecipeForm from "./screens/RecipeForm.svelte";
@@ -36,7 +37,6 @@
   // when its issue builds it.
   const unbuilt = {
     groceries: { title: "Groceries", empty: "Nothing to buy yet", line: "A planned week makes this list." },
-    pantry: { title: "Pantry", empty: "Pantry is empty", line: "What you have on hand shows here." },
   };
 </script>
 
@@ -46,6 +46,8 @@
       <Library isActive={isRoot} />
     {:else if tab === "plan"}
       <Plan isActive={isRoot} />
+    {:else if tab === "pantry"}
+      <Pantry />
     {:else}
       {@const screen = unbuilt[tab]}
       <Screen title={screen.title}>

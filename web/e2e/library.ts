@@ -4,6 +4,7 @@ import { Ingredients } from "./catalogue";
 import { Plans } from "./plans";
 import type { Goals } from "../src/lib/goals";
 import type { Import, Review, WaitingRecipe } from "../src/lib/imports";
+import type { Stock } from "../src/lib/pantry";
 import type { Recipe, RecipeDraft, RecipeSummary } from "../src/lib/api";
 
 /**
@@ -17,6 +18,8 @@ export class Library {
   readonly ingredients = new Ingredients(this.recipes);
   readonly photos = new Map<string, Buffer>();
   goals: Goals = { calories: null, protein_g: null, meals_per_day: 2 };
+  /** What is at home, by ingredient. */
+  readonly pantry = new Map<number, Stock>();
   readonly plans = new Plans(this);
   imports: Import[] = [];
   /** The page each waiting recipe was read from, by the recipe's id; the rest
@@ -51,6 +54,12 @@ export class Library {
     if (path === "/api/goals") {
       if (method === "PUT") this.goals = request.postDataJSON() as Goals;
       return route.fulfill({ json: this.goals });
+    }
+    if (path.startsWith("/api/pantry")) {
+      const id = Number(path.split("/")[3]);
+      if (method === "PUT") this.pantry.set(id, request.postDataJSON() as Stock);
+      if (method === "DELETE") this.pantry.delete(id);
+      return route.fulfill({ json: [...this.pantry].map(([ingredient_id, stock]) => ({ ingredient_id, ...stock })) });
     }
     if (path.startsWith("/api/plans/")) return this.plans.answer(route, path.slice("/api/plans/".length), method);
     if (path === "/api/imports") return route.fulfill({ json: { imports: this.imports, waiting: this.queue() } });

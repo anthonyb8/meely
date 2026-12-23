@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use anyhow::Result;
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 use crate::recipe::{Ingredient, Refusal, refuse};
@@ -504,6 +504,10 @@ pub fn update(db: &Connection, id: i64, draft: Draft) -> Result<Option<Result<En
         Ok(draft) => draft,
         Err(why) => return Ok(Some(Err(why))),
     };
+    let stock = match restocked(db, id, was.is.base_unit, &draft)? {
+        Ok(stock) => stock,
+        Err(why) => return Ok(Some(Err(why))),
+    };
     let old = key(&was.is.name);
     let is_kept = std::iter::once(&draft.name)
         .chain(&draft.aliases)
@@ -516,6 +520,12 @@ pub fn update(db: &Connection, id: i64, draft: Draft) -> Result<Option<Result<En
         "UPDATE ingredients SET name = ?2, store_section_id = ?3, base_unit = ?4 WHERE id = ?1",
         params![id, draft.name, draft.section_id, draft.base_unit.as_str()],
     )?;
+    if let Some(amount) = stock {
+        tx.execute(
+            "UPDATE pantry SET base_amount = ?2 WHERE ingredient_id = ?1",
+            params![id, amount],
+        )?;
+    }
     for table in [
         "ingredient_aliases",
         "ingredient_conversions",
@@ -530,6 +540,40 @@ pub fn update(db: &Connection, id: i64, draft: Draft) -> Result<Option<Result<En
     relink(&tx)?;
     tx.commit()?;
     Ok(Some(Ok(get(db, id)?.expect("just kept"))))
+}
+
+/// What the pantry holds of ingredient `id`, counted in `was` so far, in the
+/// base unit `draft` gives it; None when nothing there needs to change.
+/// Refused when nothing turns the one unit into the other.
+fn restocked(
+    db: &Connection,
+    id: i64,
+    was: BaseUnit,
+    draft: &Draft,
+) -> Result<Result<Option<f64>, Refusal>> {
+    if was == draft.base_unit {
+        return Ok(Ok(None));
+    }
+    let held: Option<f64> = db
+        .query_row(
+            "SELECT base_amount FROM pantry WHERE ingredient_id = ?1 AND base_amount > 0",
+            [id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(held) = held else {
+        return Ok(Ok(None));
+    };
+    let unit = was.as_str();
+    Ok(
+        match to_base(held, unit, draft.base_unit, &draft.conversions) {
+            Some(amount) => Ok(Some(amount)),
+            None => Err(refuse(
+                "conversions",
+                format!("The pantry holds some counted in {unit}. Add a conversion for 1 {unit}."),
+            )),
+        },
+    )
 }
 
 /// Whether a line linked to ingredient `id` names it by `wanted`, a `key`.
@@ -605,6 +649,24 @@ pub fn merge(db: &Connection, id: i64, into: i64) -> Result<Option<Entry>> {
         }
     }
     let tx = db.unchecked_transaction()?;
+    let held: Option<(f64, bool)> = tx
+        .query_row(
+            "SELECT base_amount, staple FROM pantry WHERE ingredient_id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((amount, is_staple)) = held {
+        // An amount that nothing converts is left out rather than guessed.
+        let unit = from.is.base_unit.as_str();
+        let amount = to_base(amount, unit, draft.base_unit, &draft.conversions).unwrap_or(0.0);
+        tx.execute(
+            "INSERT INTO pantry (ingredient_id, base_amount, staple) VALUES (?1, ?2, ?3)
+             ON CONFLICT (ingredient_id) DO UPDATE
+             SET base_amount = base_amount + excluded.base_amount, staple = max(staple, excluded.staple)",
+            params![into, amount, is_staple],
+        )?;
+    }
     tx.execute("DELETE FROM ingredients WHERE id = ?1", [id])?;
     for table in [
         "ingredient_aliases",
@@ -627,6 +689,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::pantry;
     use crate::recipe::sample_json;
     use crate::store;
 
@@ -893,5 +956,56 @@ mod tests {
             let why = create(&db, draft.clone()).unwrap().unwrap_err();
             assert_eq!(why.field, field, "{draft:?}");
         }
+    }
+
+    #[test]
+    fn the_pantry_follows_an_ingredient_that_merges_or_changes_unit() {
+        let (_dir, db) = library();
+        let made = |name: &str, base_unit, conversions| {
+            let draft = Draft {
+                name: name.into(),
+                section_id: 5,
+                base_unit,
+                aliases: Vec::new(),
+                conversions,
+                packages: Vec::new(),
+            };
+            create(&db, draft).unwrap().unwrap()
+        };
+        let (a, b) = (
+            made("Zed flour", BaseUnit::G, Vec::new()),
+            made("Zed meal", BaseUnit::G, Vec::new()),
+        );
+        let put = |id, base_amount, staple| {
+            let stock = pantry::Stock {
+                base_amount,
+                staple,
+            };
+            assert!(pantry::set(&db, id, stock).unwrap());
+        };
+        put(a.id, 200.0, true);
+        put(b.id, 300.0, false);
+        merge(&db, a.id, b.id).unwrap().unwrap();
+        let held = pantry::list(&db).unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(
+            (
+                held[0].ingredient_id,
+                held[0].is.base_amount,
+                held[0].is.staple
+            ),
+            (b.id, 500.0, true)
+        );
+
+        let mut in_ml = get(&db, b.id).unwrap().unwrap().is;
+        in_ml.base_unit = BaseUnit::Ml;
+        let why = update(&db, b.id, in_ml.clone()).unwrap().unwrap();
+        assert_eq!(why.unwrap_err().field, "conversions");
+        in_ml.conversions.push(Conversion {
+            unit: "g".into(),
+            base_amount: 2.0,
+        });
+        update(&db, b.id, in_ml).unwrap().unwrap().unwrap();
+        assert!((pantry::list(&db).unwrap()[0].is.base_amount - 1000.0).abs() < 1e-9);
     }
 }

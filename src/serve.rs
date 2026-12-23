@@ -13,6 +13,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::catalogue;
 use crate::goals;
+use crate::pantry;
 use crate::photos;
 use crate::plan;
 use crate::queue;
@@ -142,6 +143,7 @@ fn api(app: &App, method: &Method, rest: &str, body: &[u8]) -> anyhow::Result<Re
         ["recipes", rest @ ..] => recipes(app, method, rest, body),
         ["ingredients", rest @ ..] => ingredients(app, method, rest, body),
         ["goals"] => goals(app, method, body),
+        ["pantry", rest @ ..] => pantry(app, method, rest, body),
         ["plans", week, rest @ ..] => plans(app, method, week, rest, body),
         ["imports", rest @ ..] => imports(app, method, rest, body),
         _ => Ok(no_api()),
@@ -173,8 +175,12 @@ fn plans(
     if !plan::is_week(&app.db, week)? {
         return Ok(not_a_week());
     }
-    let is_kept = match (method, path) {
-        (Method::Get, []) => true,
+    let kept = match (method, path) {
+        (Method::Get, []) => Ok(()),
+        (Method::Post, ["cooked"]) => match plan::cook(&app.db, week)? {
+            Ok(cooked) => return Ok(Reply::json(200, &cooked)),
+            Err(why) => Err(why),
+        },
         (Method::Put, []) => match sent::<Batches>(body, "a plan") {
             Err(reply) => return Ok(reply),
             Ok(sent) => plan::save(&app.db, week, &sent.batches)?,
@@ -186,13 +192,36 @@ fn plans(
         },
         _ => return Ok(no_api()),
     };
-    Ok(if is_kept {
-        Reply::json(200, &plan::read(&app.db, week)?)
-    } else {
-        Reply::error(
-            400,
-            "A recipe in that plan is gone; it may have been deleted.",
-        )
+    Ok(match kept {
+        Ok(()) => Reply::json(200, &plan::read(&app.db, week)?),
+        Err(why) => Reply::error(409, why.message()),
+    })
+}
+
+fn pantry(app: &App, method: &Method, path: &[&str], body: &[u8]) -> anyhow::Result<Reply> {
+    if let (Method::Get, []) = (method, path) {
+        return Ok(Reply::json(200, &pantry::list(&app.db)?));
+    }
+    let [id] = path else { return Ok(no_api()) };
+    let Ok(id) = id.parse() else {
+        return Ok(no_api());
+    };
+    Ok(match method {
+        Method::Put => match sent(body, "an amount") {
+            Err(reply) => reply,
+            Ok(stock) if pantry::set(&app.db, id, stock)? => {
+                Reply::json(200, &pantry::list(&app.db)?)
+            }
+            Ok(_) => Reply::error(
+                400,
+                "Say how much there is of an ingredient in the catalogue.",
+            ),
+        },
+        Method::Delete => {
+            pantry::remove(&app.db, id)?;
+            Reply::json(200, &pantry::list(&app.db)?)
+        }
+        _ => Reply::error(405, "That can't be done to the pantry."),
     })
 }
 

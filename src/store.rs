@@ -324,6 +324,15 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX plan_batches_recipe ON plan_batches(recipe_id);
     ",
+    // 6: the pantry, and when a week was cooked out of it.
+    "
+    CREATE TABLE pantry (
+        ingredient_id INTEGER PRIMARY KEY REFERENCES ingredients(id) ON DELETE CASCADE,
+        base_amount REAL NOT NULL CHECK (base_amount >= 0),
+        staple INTEGER NOT NULL
+    );
+    ALTER TABLE plans ADD COLUMN cooked_at INTEGER;
+    ",
 ];
 
 /// The database at `path`, created with its folder when missing, and

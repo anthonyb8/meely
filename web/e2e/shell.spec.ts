@@ -53,7 +53,7 @@ test("the Library opens empty, and each tab shows its own empty screen", async (
 });
 
 test("a screen's own address opens the app on it", async ({ page }, info) => {
-  await page.route("**/api/recipes", noRecipes);
+  await new Library().serve(page);
 
   await page.goto("/pantry");
   await expect(page.getByText("Pantry is empty")).toBeVisible();

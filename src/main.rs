@@ -5,6 +5,7 @@
 mod catalogue;
 mod goals;
 mod import;
+mod pantry;
 mod pdf;
 mod photos;
 mod plan;

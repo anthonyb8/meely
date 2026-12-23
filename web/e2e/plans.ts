@@ -1,5 +1,6 @@
 import type { Route } from "@playwright/test";
-import type { Batch, Day, Plan } from "../src/lib/plan.svelte";
+import type { Link } from "../src/lib/catalogue";
+import type { Batch, Cooked, Day, Plan, Use } from "../src/lib/plan.svelte";
 import { refuse, type Library } from "./library";
 
 /** The Wednesday the planning journeys happen on; its week starts on the 21st. */
@@ -8,6 +9,9 @@ export const WEEK = "2026-12-21";
 
 /** The weekly plans of a `Library`, answered as meely serve does. */
 export class Plans {
+  readonly cooked = new Map<string, number>();
+  /** How long a plan takes to read, in ms, as on a slow connection. */
+  slow = 0;
   readonly weeks = new Map<string, Batch[]>();
 
   constructor(private readonly library: Library) {}
@@ -18,6 +22,7 @@ export class Plans {
 
   async answer(route: Route, path: string, method: string) {
     const [week = "", action] = path.split("/");
+    if (action === "cooked") return route.fulfill({ json: this.cook(week) });
     if (method === "PUT") {
       this.weeks.set(week, (route.request().postDataJSON() as { batches: Batch[] }).batches);
     } else if (action === "copy") {
@@ -33,7 +38,40 @@ export class Plans {
     } else if (method !== "GET") {
       return refuse(route, 404, "There is no such API.");
     }
-    return route.fulfill({ json: this.plan(week) });
+    const plan = this.plan(week);
+    if (method === "GET") await new Promise((done) => setTimeout(done, this.slow));
+    return route.fulfill({ json: plan });
+  }
+
+  private uses(week: string): (Use & { link: Link | null })[] {
+    return (this.weeks.get(week) ?? []).flatMap(({ recipe_id, multiplier }) => {
+      const recipe = this.library.recipes.get(recipe_id);
+      return (recipe?.groups ?? []).flatMap((g) => g.ingredients).map((line) => {
+        const link = this.library.ingredients.link(line);
+        const text = [line.quantity, line.unit, line.name].filter(Boolean).join(" ");
+        const each = link?.base_amount ?? null;
+        const base_amount = each === null ? null : each * multiplier;
+        return { recipe_id, recipe: recipe?.title ?? "", multiplier, text, base_amount, link };
+      });
+    });
+  }
+
+  private cook(week: string): Cooked {
+    const { pantry } = this.library;
+    const cooked: Cooked = { short: [], uncounted: [] };
+    for (const { link, ...use } of this.uses(week)) {
+      const had = link ? pantry.get(link.ingredient_id) : undefined;
+      if (had?.staple) continue;
+      if (!link || use.base_amount === null) {
+        cooked.uncounted.push(use);
+        continue;
+      }
+      const left = (had?.base_amount ?? 0) - use.base_amount;
+      if (left < 0) cooked.short.push({ name: link.name, base_unit: link.base_unit, by: -left });
+      if (had) pantry.set(link.ingredient_id, { base_amount: Math.max(left, 0), staple: false });
+    }
+    this.cooked.set(week, TODAY.getTime() / 1000);
+    return cooked;
   }
 
   plan(week: string): Plan {
@@ -52,6 +90,7 @@ export class Plans {
     };
     return {
       week,
+      cooked_at: this.cooked.get(week) ?? null,
       batches: planned.map(({ batch, recipe, makes }) => ({
         ...batch,
         title: recipe.title,

@@ -1,5 +1,6 @@
 // The weekly plan. A week is named by the date of its Monday, "2026-12-21".
 import { call } from "./api";
+import type { BaseUnit } from "./catalogue";
 
 export interface Batch {
   recipe_id: number;
@@ -29,6 +30,8 @@ export interface Day {
 
 export interface Plan {
   week: string;
+  /** Unix seconds; null until the week is marked cooked. */
+  cooked_at: number | null;
   batches: PlannedBatch[];
   meals_covered: number;
   meals_needed: number;
@@ -43,6 +46,28 @@ export const fetchPlan = (week: string): Promise<Plan> => call("GET", `/api/plan
 /** Adds what `from` cooked to `week`. */
 export const copyWeek = (week: string, from: string): Promise<Plan> =>
   call("POST", `/api/plans/${week}/copy`, JSON.stringify({ from }));
+
+/** A recipe line a week cooks. */
+export interface Use {
+  recipe_id: number;
+  recipe: string;
+  multiplier: number;
+  /** The line as the recipe writes it, once. */
+  text: string;
+  /** What the whole week takes of it; null when that is not known. */
+  base_amount: number | null;
+}
+
+/** What to look over after cooking a week. */
+export interface Cooked {
+  /** What the week needed more of than the pantry had. */
+  short: { name: string; base_unit: BaseUnit; by: number }[];
+  /** Lines that could not be taken off the pantry. */
+  uncounted: Use[];
+}
+
+/** Marks `week` cooked and takes what it used out of the pantry. */
+export const cookWeek = (week: string): Promise<Cooked> => call("POST", `/api/plans/${week}/cooked`);
 
 let last: Promise<unknown> = Promise.resolve();
 
