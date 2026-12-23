@@ -4,6 +4,7 @@
 
 mod catalogue;
 mod goals;
+mod groceries;
 mod import;
 mod pantry;
 mod pdf;

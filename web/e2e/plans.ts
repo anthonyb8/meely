@@ -1,5 +1,6 @@
 import type { Route } from "@playwright/test";
 import type { Link } from "../src/lib/catalogue";
+import type { Groceries, GroceryItem, WrittenLine } from "../src/lib/groceries";
 import type { Batch, Cooked, Day, Plan, Use } from "../src/lib/plan.svelte";
 import { refuse, type Library } from "./library";
 
@@ -9,6 +10,7 @@ export const WEEK = "2026-12-21";
 
 /** The weekly plans of a `Library`, answered as meely serve does. */
 export class Plans {
+  readonly ticks = new Set<string>();
   readonly cooked = new Map<string, number>();
   /** How long a plan takes to read, in ms, as on a slow connection. */
   slow = 0;
@@ -22,9 +24,11 @@ export class Plans {
 
   async answer(route: Route, path: string, method: string) {
     const [week = "", action] = path.split("/");
+    if (action === "groceries") return route.fulfill({ json: this.shop(week, route, path, method) });
     if (action === "cooked") return route.fulfill({ json: this.cook(week) });
     if (method === "PUT") {
       this.weeks.set(week, (route.request().postDataJSON() as { batches: Batch[] }).batches);
+      this.ticks.clear();
     } else if (action === "copy") {
       const { from } = route.request().postDataJSON() as { from: string };
       const batches = [...(this.weeks.get(week) ?? [])];
@@ -54,6 +58,61 @@ export class Plans {
         return { recipe_id, recipe: recipe?.title ?? "", multiplier, text, base_amount, link };
       });
     });
+  }
+
+  private shop(week: string, route: Route, path: string, method: string): Groceries {
+    if (method === "PUT") {
+      const { key, ticked } = route.request().postDataJSON() as { key: string; ticked: boolean };
+      if (ticked) this.ticks.add(key);
+      else this.ticks.delete(key);
+    }
+    if (path.endsWith("/put-away")) {
+      for (const item of this.groceries(week).items.filter((i) => i.ticked)) {
+        const bought = item.buy.reduce((sum, p) => sum + p.count * p.base_amount, 0);
+        this.library.pantry.set(item.ingredient_id, { base_amount: item.in_pantry + bought, staple: false });
+        this.ticks.delete(item.key);
+      }
+    }
+    return this.groceries(week);
+  }
+
+  /** Each ingredient is bought in its first package alone. */
+  private groceries(week: string): Groceries {
+    const { pantry, ingredients } = this.library;
+    const items = new Map<number, GroceryItem>();
+    const written: WrittenLine[] = [];
+    for (const { link, ...use } of this.uses(week)) {
+      const had = link ? pantry.get(link.ingredient_id) : undefined;
+      if (had?.staple) continue;
+      if (!link || use.base_amount === null) {
+        const key = `line:${use.text}`;
+        written.push({ key, text: use.text, uses: [use], ticked: this.ticks.has(key) });
+        continue;
+      }
+      const key = `ingredient:${link.ingredient_id}`;
+      const { name, base_unit, ingredient_id } = link;
+      const item = items.get(ingredient_id) ?? {
+        key, ingredient_id, name, base_unit, section_id: ingredients.kept.get(ingredient_id)?.section_id ?? 7,
+        uses: [], in_pantry: had?.base_amount ?? 0, buy: [], left: 0, ticked: this.ticks.has(key),
+      };
+      item.uses.push(use);
+      items.set(ingredient_id, item);
+    }
+    for (const item of items.values()) {
+      const need = item.uses.reduce((sum, u) => sum + (u.base_amount ?? 0), 0) - item.in_pantry;
+      const sold = ingredients.kept.get(item.ingredient_id)?.packages[0];
+      const size = sold?.base_amount ?? need;
+      const count = Math.ceil(need / size);
+      if (need > 0) item.buy = [{ label: sold?.label ?? null, count, base_amount: size }];
+      item.left = count * size - need;
+    }
+    return {
+      week,
+      is_cooked: this.cooked.has(week),
+      is_planned: (this.weeks.get(week) ?? []).length > 0,
+      items: [...items.values()].filter((i) => i.buy.length > 0),
+      written,
+    };
   }
 
   private cook(week: string): Cooked {

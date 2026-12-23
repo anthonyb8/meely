@@ -221,6 +221,7 @@ fn replace(tx: &Transaction, week: &str, batches: &[Batch]) -> Result<Result<(),
         r.get(0)
     })?;
     tx.execute("DELETE FROM plan_batches WHERE plan_id = ?1", [plan])?;
+    tx.execute("DELETE FROM grocery_ticks WHERE plan_id = ?1", [plan])?;
     for (position, batch) in (0_i64..).zip(batches) {
         let is_recipe = tx
             .query_row(

@@ -333,6 +333,15 @@ const MIGRATIONS: &[&str] = &[
     );
     ALTER TABLE plans ADD COLUMN cooked_at INTEGER;
     ",
+    // 7: what is ticked off a week's shopping list. A line is an ingredient,
+    // or the words of a recipe line that points at none.
+    "
+    CREATE TABLE grocery_ticks (
+        plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+        line TEXT NOT NULL,
+        PRIMARY KEY (plan_id, line)
+    );
+    ",
 ];
 
 /// The database at `path`, created with its folder when missing, and

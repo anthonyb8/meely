@@ -1,11 +1,10 @@
 <script lang="ts">
   import { cubicOut } from "svelte/easing";
   import { fly } from "svelte/transition";
-  import Empty from "./components/Empty.svelte";
-  import Screen from "./components/Screen.svelte";
   import TabBar from "./components/TabBar.svelte";
   import { nav, parse, type Tab } from "./nav.svelte";
   import Catalogue from "./screens/Catalogue.svelte";
+  import Groceries from "./screens/Groceries.svelte";
   import Imports from "./screens/Imports.svelte";
   import Ingredient from "./screens/Ingredient.svelte";
   import Library from "./screens/Library.svelte";
@@ -32,12 +31,6 @@
   // The recipe under its own edit form stays, so Cancel slides the form
   // away from it rather than bringing it back.
   let recipe = $derived(route.screen === "recipe" || route.screen === "edit" ? route.id : null);
-
-  // The tabs that have nothing in them yet; each gets a screen of its own
-  // when its issue builds it.
-  const unbuilt = {
-    groceries: { title: "Groceries", empty: "Nothing to buy yet", line: "A planned week makes this list." },
-  };
 </script>
 
 <div class="stack">
@@ -46,13 +39,10 @@
       <Library isActive={isRoot} />
     {:else if tab === "plan"}
       <Plan isActive={isRoot} />
-    {:else if tab === "pantry"}
-      <Pantry />
+    {:else if tab === "groceries"}
+      <Groceries />
     {:else}
-      {@const screen = unbuilt[tab]}
-      <Screen title={screen.title}>
-        <Empty title={screen.empty} line={screen.line} />
-      </Screen>
+      <Pantry />
     {/if}
     <TabBar {tab} />
   </div>

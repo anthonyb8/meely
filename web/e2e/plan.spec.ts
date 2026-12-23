@@ -105,3 +105,19 @@ test("last week stays to be seen, and is copied into this one", async ({ page },
   await page.getByRole("button", { name: "Copy this week" }).click();
   await expect(page.getByText("14 of 14 meals covered")).toBeVisible();
 });
+
+test("a screen left alone reads its week once", async ({ page }) => {
+  const library = await kitchen(page);
+  library.plans.weeks.set(WEEK, [{ recipe_id: 1, multiplier: 1 }]);
+  for (const [path, shown] of [
+    ["/plan", "4 of 14 meals covered"],
+    ["/groceries", "600 g chicken thighs"],
+  ] as const) {
+    await page.goto(path);
+    await expect(page.getByText(shown)).toBeVisible();
+    let reads = 0;
+    page.on("request", (request) => (reads += Number(request.url().includes("/api/"))));
+    await page.waitForTimeout(500);
+    expect(reads, path).toBe(0);
+  }
+});

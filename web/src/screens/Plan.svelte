@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import DayBar from "../components/DayBar.svelte";
   import Icon from "../components/Icon.svelte";
   import Screen from "../components/Screen.svelte";
@@ -54,7 +55,10 @@
     }
   }
   $effect(() => {
-    if (isActive) void load(planning.week);
+    const { week } = planning;
+    // Only another week or coming back reads the plan again, not the plan
+    // itself changing.
+    if (isActive) untrack(() => void load(week));
   });
 
   async function change(saved: Promise<Plan>) {

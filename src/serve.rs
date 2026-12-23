@@ -13,6 +13,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::catalogue;
 use crate::goals;
+use crate::groceries;
 use crate::pantry;
 use crate::photos;
 use crate::plan;
@@ -40,6 +41,13 @@ struct Merge {
 #[derive(Deserialize)]
 struct Batches {
     batches: Vec<plan::Batch>,
+}
+
+/// A line of a shopping list, ticked or not.
+#[derive(Deserialize)]
+struct Tick {
+    key: String,
+    ticked: bool,
 }
 
 /// The week to copy into another.
@@ -175,6 +183,9 @@ fn plans(
     if !plan::is_week(&app.db, week)? {
         return Ok(not_a_week());
     }
+    if let ["groceries", rest @ ..] = path {
+        return groceries(app, method, week, rest, body);
+    }
     let kept = match (method, path) {
         (Method::Get, []) => Ok(()),
         (Method::Post, ["cooked"]) => match plan::cook(&app.db, week)? {
@@ -196,6 +207,25 @@ fn plans(
         Ok(()) => Reply::json(200, &plan::read(&app.db, week)?),
         Err(why) => Reply::error(409, why.message()),
     })
+}
+
+fn groceries(
+    app: &App,
+    method: &Method,
+    week: &str,
+    path: &[&str],
+    body: &[u8],
+) -> anyhow::Result<Reply> {
+    match (method, path) {
+        (Method::Get, []) => {}
+        (Method::Put, []) => match sent::<Tick>(body, "a line of the list") {
+            Err(reply) => return Ok(reply),
+            Ok(line) => groceries::tick(&app.db, week, &line.key, line.ticked)?,
+        },
+        (Method::Post, ["put-away"]) => groceries::put_away(&app.db, week)?,
+        _ => return Ok(no_api()),
+    }
+    Ok(Reply::json(200, &groceries::list(&app.db, week)?))
 }
 
 fn pantry(app: &App, method: &Method, path: &[&str], body: &[u8]) -> anyhow::Result<Reply> {
