@@ -5,6 +5,7 @@
   import Waiting from "../components/Waiting.svelte";
   import { why } from "../lib/catalogue";
   import { fetchImports, type Import, type Imports } from "../lib/imports";
+  import { unkept } from "../lib/unkept";
   import { link } from "../nav.svelte";
 
   /** Read again each time it comes back from under a recipe's check, and
@@ -49,6 +50,11 @@
     </div>
   {:else}
     {#if failure !== null}<div class="ui-failure" role="alert">{failure}</div>{/if}
+    {#each unkept as [id, held] (id)}
+      <div class="ui-failure" role="alert">
+        Your changes to {held.title} are not saved yet. {held.why} Open it to carry on.
+      </div>
+    {/each}
     {#each read.imports as i (i.id)}
       <section class="ui-box" aria-label={i.file_name}>
         <div class="ui-row">

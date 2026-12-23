@@ -16,6 +16,7 @@
   import LinkSheet from "../components/LinkSheet.svelte";
   import Sheet from "../components/Sheet.svelte";
   import { amountText, matchLines, type Line, type Link } from "../lib/catalogue";
+  import { unkept } from "../lib/unkept";
   import { shrink, unsent } from "../lib/photo.svelte";
   import { pageText } from "../lib/recipe";
   import { acceptRecipe, fetchImports, fetchReview, type Review } from "../lib/imports";
@@ -120,6 +121,23 @@
       await uploadPhoto(own, photo);
       photo = null;
     }
+    unkept.delete(own);
+  }
+
+  /** Why keeping a waiting recipe failed; its words may be saved when its
+   *  photo is not. */
+  function whyNot(err: unknown): string {
+    const message = err instanceof ApiError ? err.message : "Something went wrong saving this recipe.";
+    return JSON.stringify(draft()) === kept ? `${message} The rest is saved.` : `${message} Nothing was saved.`;
+  }
+
+  /** Keeps the changes as the browser goes back, which cannot be held up;
+   *  what cannot be saved waits for the recipe to be opened again. */
+  function keepOnTheWayOut() {
+    if (loaded === null || !isChanged()) return;
+    const { id: own, title } = loaded;
+    const held = { title, draft: draft(), photo };
+    keep().catch((err: unknown) => unkept.set(own, { ...held, why: whyNot(err) }));
   }
 
   /** Leaves a waiting recipe by `way` once its changes are kept; one that
@@ -132,8 +150,7 @@
       await keep();
       way();
     } catch (err) {
-      const message = err instanceof ApiError ? err.message : "Something went wrong saving this recipe.";
-      failure = { message: `${message} Nothing was saved.`, field: err instanceof ApiError ? err.field : null };
+      failure = { message: whyNot(err), field: err instanceof ApiError ? err.field : null };
       await tick();
       alertBox?.scrollIntoView({ block: "start" });
     } finally {
@@ -143,12 +160,13 @@
 
   // The phone's own back gesture cannot be held, so it keeps the changes on
   // its way out, ahead of the list being read again.
-  onDestroy(beforeBack(() => void keep().catch(() => undefined)));
+  onDestroy(beforeBack(keepOnTheWayOut));
 
   /** Counts what is on screen as kept: it was accepted or discarded. */
   function settle() {
     kept = JSON.stringify(draft());
     photo = null;
+    if (loaded) unkept.delete(loaded.id);
   }
 
   function leave() {
@@ -156,8 +174,7 @@
     else replace(`/import/${following}`);
   }
 
-  function fill(recipe: Recipe) {
-    loaded = recipe;
+  function fill(recipe: RecipeDraft) {
     title = recipe.title;
     description = recipe.description;
     servings = recipe.servings;
@@ -184,10 +201,18 @@
         const [found, { waiting }] = await Promise.all([fetchReview(id), fetchImports()]);
         review = found;
         queue = waiting.map((w) => w.id);
+        loaded = found.recipe;
         fill(found.recipe);
         kept = JSON.stringify(draft());
+        const held = unkept.get(id);
+        if (held) {
+          fill(held.draft);
+          photo = held.photo;
+          preview = photo && URL.createObjectURL(photo);
+        }
       } else {
-        fill(await fetchRecipe(id));
+        loaded = await fetchRecipe(id);
+        fill(loaded);
       }
     } catch (err) {
       failedLoad = err instanceof ApiError ? err.message : "Something went wrong reading this recipe.";

@@ -155,3 +155,57 @@ test("what was changed on a waiting recipe is still there after leaving it", asy
   expect(library.recipes.get(3)?.title).toBe("Accepted bowl");
   expect(saves).toBe(0);
 });
+
+test("changes a back gesture could not keep are held, and said to be", async ({ page }) => {
+  const library = kitchen();
+  await library.serve(page);
+  const title = page.getByLabel("Title");
+  const alert = page.getByRole("alert");
+  await page.goto("/import");
+
+  // Refused by the server.
+  await page.getByRole("link", { name: "Harissa traybake" }).click();
+  await title.fill("");
+  await page.getByLabel("Description").fill("Typed at length");
+  await page.goBack();
+  await expect(alert).toContainText("Your changes to Harissa traybake are not saved yet. A recipe needs a title.");
+  await expect(title).toHaveCount(0);
+  await page.getByRole("link", { name: "Harissa traybake" }).click();
+  await expect(title).toHaveValue("");
+  await expect(page.getByLabel("Description")).toHaveValue("Typed at length");
+  await title.fill("Harissa tray");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await expect(page.getByRole("link", { name: "Harissa tray" })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  expect(library.recipes.get(2)?.description).toBe("Typed at length");
+
+  // Never reached the server.
+  await expect(title).toHaveCount(0);
+  await page.getByRole("link", { name: "Bean bowl" }).click();
+  await title.fill("Bean bowl, offline");
+  await page.route("**/api/recipes/3", (route) => route.abort());
+  await page.goBack();
+  await expect(alert).toContainText("Your changes to Bean bowl are not saved yet. Can't reach meely.");
+  await page.unroute("**/api/recipes/3");
+  await expect(title).toHaveCount(0);
+  await page.getByRole("link", { name: "Bean bowl" }).click();
+  await expect(title).toHaveValue("Bean bowl, offline");
+  await page.getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByRole("heading", { name: "Review 1 of 1" })).toBeVisible();
+  expect(library.recipes.get(3)?.title).toBe("Bean bowl, offline");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await expect(alert).toHaveCount(0);
+});
+
+test("a photo that is refused does not say the words were", async ({ page }) => {
+  const library = kitchen();
+  library.failPhotos = 1;
+  await library.serve(page);
+  await page.goto("/import/2");
+  await page.getByLabel("Title").fill("Harissa tray");
+  await page.locator('input[type="file"]').setInputFiles({ name: "p.png", mimeType: "image/png", buffer: png(40, 30) });
+  await expect(page.locator('img[src^="blob:"]')).toBeVisible();
+  await page.getByRole("button", { name: "Next recipe" }).click();
+  await expect(page.getByRole("alert")).toHaveText("meely could not keep that photo. The rest is saved.");
+  expect(library.recipes.get(2)?.title).toBe("Harissa tray");
+});
