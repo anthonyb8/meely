@@ -48,7 +48,7 @@ test("the Library opens empty, and each tab shows its own empty screen", async (
   await tab(page, "Library").click();
   await page.getByRole("link", { name: "Add" }).click();
   await expect(page).toHaveURL("/recipes/new");
-  await expect(page.getByText("No recipes yet")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "New recipe" })).toBeVisible();
 });
 
 test("a screen's own address opens the app on it", async ({ page }, info) => {
@@ -57,10 +57,11 @@ test("a screen's own address opens the app on it", async ({ page }, info) => {
   await page.goto("/pantry");
   await expect(page.getByText("Pantry is empty")).toBeVisible();
 
-  await page.goto("/recipes/3");
+  // An address the app does not know shows the Library rather than a blank page.
+  await page.goto("/somewhere/else");
   await expect(page.getByText("No recipes yet")).toBeVisible();
   await expect(tab(page, "Library")).toBeVisible();
-  await shot(page, info.outputPath("recipe-address.png"));
+  await shot(page, info.outputPath("unknown-address.png"));
 });
 
 test("a server that cannot be reached says so, and Try again recovers", async ({ page }, info) => {

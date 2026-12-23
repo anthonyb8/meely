@@ -3,25 +3,60 @@
 
 export type Tab = "library" | "plan" | "groceries" | "pantry";
 
-/** The screen for `path`. Any path the app does not know yet, such as
- *  `/recipes/new` or `/recipes/3` before ANB-192 adds them, shows the
- *  Library, so a link into the app never lands on a blank page. */
-export function parse(path: string): Tab {
-  if (/^\/plan\/?$/.test(path)) return "plan";
-  if (/^\/groceries\/?$/.test(path)) return "groceries";
-  if (/^\/pantry\/?$/.test(path)) return "pantry";
-  return "library";
+export type Route =
+  | { screen: Tab }
+  | { screen: "recipe"; id: number }
+  | { screen: "new" }
+  | { screen: "edit"; id: number };
+
+/** The screen for `path`. Any path the app does not know shows the Library,
+ *  so a link into the app never lands on a blank page. */
+export function parse(path: string): Route {
+  if (/^\/plan\/?$/.test(path)) return { screen: "plan" };
+  if (/^\/groceries\/?$/.test(path)) return { screen: "groceries" };
+  if (/^\/pantry\/?$/.test(path)) return { screen: "pantry" };
+  if (/^\/recipes\/new\/?$/.test(path)) return { screen: "new" };
+  const recipe = /^\/recipes\/(\d+)(\/edit)?\/?$/.exec(path);
+  if (recipe) return { screen: recipe[2] ? "edit" : "recipe", id: Number(recipe[1]) };
+  return { screen: "library" };
+}
+
+/** The screen a screen's Back or Cancel leads to when the app was opened
+ *  on it, so there is nothing of the app's own to go back to. */
+function parent(path: string): string {
+  const route = parse(path);
+  return route.screen === "edit" ? `/recipes/${route.id}` : "/";
 }
 
 export const nav = $state({ path: location.pathname });
 
+/** How many screens deep the app went itself, so back never leaves it. */
+let depth = (history.state as { depth?: number } | null)?.depth ?? 0;
+
 export function go(path: string): void {
   if (path === nav.path) return;
-  history.pushState(null, "", path);
+  depth += 1;
+  history.pushState({ depth }, "", path);
   nav.path = path;
 }
 
+/** Shows `path` in place of the screen on show, so back skips it, as a
+ *  saved form is skipped on the way back from the recipe it made. */
+export function replace(path: string): void {
+  history.replaceState({ depth }, "", path);
+  nav.path = path;
+}
+
+export function back(): void {
+  if (depth > 0) {
+    history.back();
+  } else {
+    replace(parent(nav.path));
+  }
+}
+
 window.addEventListener("popstate", () => {
+  depth = (history.state as { depth?: number } | null)?.depth ?? 0;
   nav.path = location.pathname;
 });
 

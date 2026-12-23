@@ -1,11 +1,28 @@
 <script lang="ts">
+  import { cubicOut } from "svelte/easing";
+  import { fly } from "svelte/transition";
   import Empty from "./components/Empty.svelte";
   import Screen from "./components/Screen.svelte";
   import TabBar from "./components/TabBar.svelte";
-  import { nav, parse } from "./nav.svelte";
+  import { nav, parse, type Tab } from "./nav.svelte";
   import Library from "./screens/Library.svelte";
+  import Recipe from "./screens/Recipe.svelte";
+  import RecipeForm from "./screens/RecipeForm.svelte";
 
-  let tab = $derived(parse(nav.path));
+  // The screens stack as a native app's do: the tabs stay underneath,
+  // scrolled where they were, a recipe slides over them, and its form rises
+  // over the recipe.
+  let route = $derived(parse(nav.path));
+  const slide = { x: window.innerWidth, duration: 280, easing: cubicOut, opacity: 1 };
+  const rise = { y: window.innerHeight, duration: 280, easing: cubicOut, opacity: 1 };
+
+  let tab = $derived<Tab>(
+    route.screen === "plan" || route.screen === "groceries" || route.screen === "pantry" ? route.screen : "library",
+  );
+  let isRoot = $derived(route.screen === tab);
+  // The recipe under its own edit form stays, so Cancel slides the form
+  // away from it rather than bringing it back.
+  let recipe = $derived(route.screen === "recipe" || route.screen === "edit" ? route.id : null);
 
   // The tabs that have nothing in them yet; each gets a screen of its own
   // when its issue builds it.
@@ -16,22 +33,51 @@
   };
 </script>
 
-<div class="app">
-  {#if tab === "library"}
-    <Library />
-  {:else}
-    {@const screen = unbuilt[tab]}
-    <Screen title={screen.title}>
-      <Empty title={screen.empty} line={screen.line} />
-    </Screen>
+<div class="stack">
+  <div class="layer root" inert={!isRoot}>
+    {#if tab === "library"}
+      <Library isActive={isRoot} />
+    {:else}
+      {@const screen = unbuilt[tab]}
+      <Screen title={screen.title}>
+        <Empty title={screen.empty} line={screen.line} />
+      </Screen>
+    {/if}
+    <TabBar {tab} />
+  </div>
+  {#if recipe !== null}
+    {#key recipe}
+      <div class="layer over" transition:fly={slide} inert={route.screen !== "recipe"}>
+        <Recipe id={recipe} isActive={route.screen === "recipe"} />
+      </div>
+    {/key}
   {/if}
-  <TabBar {tab} />
+  {#if route.screen === "new" || route.screen === "edit"}
+    <div class="layer over" transition:fly={rise}>
+      <RecipeForm id={route.screen === "edit" ? route.id : null} />
+    </div>
+  {/if}
 </div>
 
 <style>
-  .app {
+  .stack {
+    position: relative;
     height: 100%;
+    overflow: hidden;
+  }
+  /* Each layer stacks on its own, so nothing raised inside one, such as the
+     Library's search, shows through the layer over it. */
+  .layer {
+    position: absolute;
+    inset: 0;
+    isolation: isolate;
+    background: var(--bg);
+  }
+  .root {
     display: flex;
     flex-direction: column;
+  }
+  .over {
+    box-shadow: -8px 0 24px rgb(0 0 0 / 0.35);
   }
 </style>

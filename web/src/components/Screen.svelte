@@ -2,8 +2,15 @@
   import type { Snippet } from "svelte";
 
   /** A tab's screen: its name as the heading, with room beside it for the
-   *  screen's own action, over the screen's content. */
-  let { title, action, children }: { title: string; action?: Snippet; children: Snippet } = $props();
+   *  screen's own action, over the screen's content. The content sits in the
+   *  middle, as a lone message does, unless it is to `fill` the screen from
+   *  the top, as a list does. */
+  let {
+    title,
+    action,
+    fill = false,
+    children,
+  }: { title: string; action?: Snippet; fill?: boolean; children: Snippet } = $props();
 </script>
 
 <div class="screen">
@@ -11,7 +18,7 @@
     <h1>{title}</h1>
     {@render action?.()}
   </header>
-  <main>{@render children()}</main>
+  <main class:fill>{@render children()}</main>
 </div>
 
 <style>
@@ -50,5 +57,11 @@
     justify-content: center;
     gap: 12px;
     padding: 0 24px 24px;
+  }
+  main.fill {
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 10px;
+    padding: 0 16px 16px;
   }
 </style>

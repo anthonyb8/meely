@@ -22,6 +22,7 @@ meely serve [--port PORT] [--db PATH]
 
 It listens on `http://127.0.0.1:7878` and prints the URL.
 The database defaults to `$XDG_DATA_HOME/meely/meely.db`, else `~/.local/share/meely/meely.db`, and is created on first run.
+Recipe photos are kept as files in a `photos` folder beside the database, each named by the SHA-256 of its bytes.
 To open it on a phone, share the port over the tailnet with `tether share 7878`.
 
 Before a newer meely changes the layout of a database that already holds data, it copies the file aside to `meely.db.before-v<N>` beside it, N being the first version it applies.

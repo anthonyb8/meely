@@ -1,6 +1,8 @@
 //! meely: a meal-prep planner for one, served as a web app from this
 //! machine. `meely serve` starts it; what is saved lives in one SQLite file.
 
+mod photos;
+mod recipe;
 mod serve;
 mod store;
 
@@ -12,7 +14,8 @@ const USAGE: &str = "\
 usage: meely serve [--port PORT] [--db PATH]
 
   --port PORT  where to serve the app on 127.0.0.1 (default 7878)
-  --db PATH    the database (default $XDG_DATA_HOME/meely/meely.db)";
+  --db PATH    the database (default $XDG_DATA_HOME/meely/meely.db); its
+               photos are kept in a photos folder beside it";
 
 fn main() {
     if let Err(e) = run() {
@@ -53,9 +56,14 @@ fn run() -> Result<()> {
     };
     // Opening creates and migrates the file before the app is served, so a
     // database meely cannot use stops it here rather than on the first call.
-    store::open(&db)?;
+    let app = serve::App {
+        db: store::open(&db)?,
+        // Beside the database, so a database given with --db keeps its
+        // photos to itself.
+        photos: db.with_file_name("photos"),
+    };
     println!("data in {}", db.display());
-    serve::run(&format!("127.0.0.1:{port}"))
+    serve::run(&app, &format!("127.0.0.1:{port}"))
 }
 
 fn default_db() -> Result<PathBuf> {

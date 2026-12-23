@@ -1,16 +1,23 @@
 <script lang="ts">
-  import { ApiError, fetchRecipes, type Recipe } from "../lib/api";
+  import { ApiError, fetchRecipes, type RecipeSummary } from "../lib/api";
+  import { servingsText, tint } from "../lib/recipe";
   import Empty from "../components/Empty.svelte";
   import Screen from "../components/Screen.svelte";
   import { link } from "../nav.svelte";
 
-  let recipes = $state<Recipe[] | null>(null);
+  /** Whether the Library is on show rather than under a recipe; it reads
+   *  the recipes again each time it comes back, so what was added, changed
+   *  or deleted over it shows. */
+  let { isActive }: { isActive: boolean } = $props();
+
+  let recipes = $state<RecipeSummary[] | null>(null);
   // Why the last ask failed, in words for the person; null while it has not.
   let failure = $state<string | null>(null);
+  let query = $state("");
+  let tag = $state<string | null>(null);
 
   async function load() {
     failure = null;
-    recipes = null;
     try {
       recipes = await fetchRecipes();
     } catch (err) {
@@ -19,11 +26,22 @@
   }
 
   $effect(() => {
-    void load();
+    if (isActive) void load();
+  });
+
+  let tags = $derived([...new Set((recipes ?? []).flatMap((r) => r.tags))].sort());
+  // The server lists favourites first, then by title, and the filter keeps that order.
+  let shown = $derived.by(() => {
+    const words = query.trim().toLowerCase();
+    return (recipes ?? []).filter(
+      (r) =>
+        (!words || [r.title, ...r.ingredients].join("\n").toLowerCase().includes(words)) &&
+        (tag === null || r.tags.includes(tag)),
+    );
   });
 </script>
 
-<Screen title="Library">
+<Screen title="Library" fill={recipes !== null && recipes.length > 0}>
   {#snippet action()}
     <a class="add" href="/recipes/new" onclick={link}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
@@ -45,6 +63,60 @@
           ><path d="M4 5a2 2 0 0 1 2-2h12v16H6a2 2 0 0 0-2 2z" /><path d="M4 21V5M8 7h6" /></svg>
       {/snippet}
     </Empty>
+  {:else}
+    <div class="find">
+      <label class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--muted)" stroke-width="2"
+          stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+        <span class="hidden">Search recipes</span>
+        <input type="search" placeholder="Search titles and ingredients" bind:value={query} />
+      </label>
+      {#if tags.length > 0}
+        <div class="chips" role="group" aria-label="Tags">
+          {#each tags as name (name)}
+            <button type="button" class="chip" aria-pressed={tag === name}
+              onclick={() => (tag = tag === name ? null : name)}>{name}</button>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <ul class="cards">
+      {#each shown as r (r.id)}
+        <li>
+          <a class="card" href="/recipes/{r.id}" onclick={link}>
+            {#if r.photo}
+              <img class="thumb" src="/photos/{r.photo}" alt="" loading="lazy" />
+            {:else}
+              <div class="thumb" style:background={tint(r.id)} aria-hidden="true">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--on-accent)" stroke-opacity="0.45"
+                  stroke-width="1.6" stroke-linecap="round"><path d="M3 12h18a9 9 0 0 1-18 0zM8 8c0-2 2-2 2-4M13 8c0-2 2-2 2-4" /></svg>
+              </div>
+            {/if}
+            <div class="about">
+              <div class="top">
+                <span class="title">{r.title}</span>
+                {#if r.favourite}
+                  <svg role="img" aria-label="Favourite" width="18" height="18" viewBox="0 0 24 24" fill="var(--yellow)"
+                    stroke="var(--yellow)" stroke-width="1.5" stroke-linejoin="round"
+                    ><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" /></svg>
+                {/if}
+              </div>
+              <span class="meta">
+                {servingsText(r)}{#if r.protein_g !== null}&nbsp;· {Math.round(r.protein_g)} g protein{/if}
+              </span>
+              {#if r.tags.length > 0}
+                <div class="tags">
+                  {#each r.tags as t (t)}<span class="tag">{t}</span>{/each}
+                </div>
+              {/if}
+            </div>
+          </a>
+        </li>
+      {/each}
+    </ul>
+    {#if shown.length === 0}
+      <p class="none">No recipes match. Try another word or tag.</p>
+    {/if}
   {/if}
 </Screen>
 
@@ -85,5 +157,163 @@
     font-size: 15px;
     font-weight: 600;
     cursor: pointer;
+  }
+  /* The search stays in reach while the cards scroll under it. */
+  .find {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--bg);
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 4px 0 2px;
+  }
+  .search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--bg-raised);
+  }
+  .search:focus-within {
+    border-color: var(--blue);
+  }
+  .search svg {
+    flex: none;
+  }
+  .hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-strong);
+    font: inherit;
+    font-size: 16px;
+    outline: none;
+  }
+  .search input::placeholder {
+    color: var(--muted);
+  }
+  /* The browser's own clear button is a bright white or grey cross; this
+     one is drawn in the field's muted colour, like its magnifier. */
+  .search input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    background: var(--muted);
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+      center / contain no-repeat;
+    cursor: pointer;
+  }
+  .chips {
+    display: flex;
+    gap: 8px;
+    overflow-x: auto;
+    /* Room for a chip's focus ring, which the scroller would clip. */
+    margin: 0 -16px;
+    padding: 3px 16px;
+    scrollbar-width: none;
+  }
+  .chip {
+    flex: none;
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: 18px;
+    border: 1px solid var(--line-strong);
+    background: var(--bg);
+    color: var(--fg);
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .chip[aria-pressed="true"] {
+    border-color: var(--green);
+    background: var(--green);
+    color: var(--on-accent);
+  }
+  .cards {
+    flex: none;
+    margin: 0;
+    padding: 2px 0 0;
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .card {
+    display: flex;
+    gap: 12px;
+    padding: 10px;
+    border-radius: 14px;
+    background: var(--bg-raised);
+    color: inherit;
+  }
+  .thumb {
+    flex: none;
+    width: 84px;
+    height: 84px;
+    border-radius: 10px;
+    object-fit: cover;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .about {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .top {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+  }
+  .top svg {
+    flex: none;
+  }
+  .title {
+    flex: 1;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: var(--fg-strong);
+  }
+  .meta {
+    font-size: 14px;
+    color: var(--muted);
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 2px;
+  }
+  .tag {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--bg-high);
+    font-size: 12px;
+    color: var(--fg);
+  }
+  .none {
+    margin: 40px 0 0;
+    text-align: center;
+    font-size: 15px;
+    color: var(--muted);
   }
 </style>
