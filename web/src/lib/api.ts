@@ -105,7 +105,7 @@ export class ApiError extends Error {
   }
 }
 
-async function call<T>(method: string, path: string, body?: BodyInit): Promise<T> {
+export async function call<T>(method: string, path: string, body?: BodyInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, { method, body, cache: "no-store" });

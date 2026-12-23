@@ -6,10 +6,12 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tiny_http::{Header, Method, Request, Response, Server};
 
+use crate::catalogue;
 use crate::photos;
 use crate::recipe::{Draft, Refusal};
 use crate::store;
@@ -23,6 +25,12 @@ const MAX_JSON: u64 = 1 << 20;
 /// The largest photo taken. The app shrinks a photo to well under this
 /// before sending it.
 const MAX_PHOTO: u64 = 8 << 20;
+
+/// Which ingredient another is folded into.
+#[derive(Deserialize)]
+struct Merge {
+    into: i64,
+}
 
 /// What the server answers from: the database, and the folder its photos
 /// are kept in.
@@ -109,14 +117,31 @@ fn answer(app: &App, method: &Method, path: &str, body: &[u8]) -> Reply {
     };
     replied.unwrap_or_else(|e| {
         eprintln!("meely: {method} {path}: {e:#}");
-        Reply::error(500, "Something went wrong saving or reading your recipes.")
+        Reply::error(500, "Something went wrong saving or reading your data.")
     })
 }
 
 fn api(app: &App, method: &Method, rest: &str, body: &[u8]) -> anyhow::Result<Reply> {
     let parts: Vec<&str> = rest.trim_end_matches('/').split('/').collect();
-    let (id, tail) = match parts.as_slice() {
-        ["recipes"] => {
+    match parts.as_slice() {
+        ["recipes", rest @ ..] => recipes(app, method, rest, body),
+        ["ingredients", rest @ ..] => ingredients(app, method, rest, body),
+        _ => Ok(no_api()),
+    }
+}
+
+fn no_api() -> Reply {
+    Reply::error(404, "There is no such API.")
+}
+
+/// What a request sent as JSON, or the 400 for a body that is not `what`.
+fn sent<T: DeserializeOwned>(body: &[u8], what: &str) -> Result<T, Reply> {
+    serde_json::from_slice(body).map_err(|e| Reply::error(400, &format!("That isn't {what}: {e}")))
+}
+
+fn recipes(app: &App, method: &Method, path: &[&str], body: &[u8]) -> anyhow::Result<Reply> {
+    let (id, tail) = match path {
+        [] => {
             return Ok(match method {
                 Method::Get => Reply::json(200, &store::list(&app.db)?),
                 Method::Post => match cleaned(body) {
@@ -129,9 +154,9 @@ fn api(app: &App, method: &Method, rest: &str, body: &[u8]) -> anyhow::Result<Re
                 _ => Reply::error(405, "That can't be done to the library."),
             });
         }
-        ["recipes", id] => (*id, None),
-        ["recipes", id, "photos"] => (*id, Some("photos")),
-        _ => return Ok(Reply::error(404, "There is no such API.")),
+        [id] => (*id, None),
+        [id, "photos"] => (*id, Some("photos")),
+        _ => return Ok(no_api()),
     };
     let missing = || Reply::error(404, "That recipe is gone; it may have been deleted.");
     let Ok(id) = id.parse::<i64>() else {
@@ -172,10 +197,56 @@ fn api(app: &App, method: &Method, rest: &str, body: &[u8]) -> anyhow::Result<Re
     })
 }
 
+fn ingredients(app: &App, method: &Method, path: &[&str], body: &[u8]) -> anyhow::Result<Reply> {
+    let missing = || Reply::error(404, "That ingredient is gone; it may have been merged.");
+    let id = path.first().and_then(|id| id.parse::<i64>().ok());
+    Ok(match (method, path, id) {
+        (Method::Get, [], _) => Reply::json(
+            200,
+            &json!({
+                "sections": catalogue::sections(&app.db)?,
+                "ingredients": catalogue::list(&app.db)?,
+            }),
+        ),
+        (Method::Post, [], _) => match sent(body, "an ingredient") {
+            Err(reply) => reply,
+            Ok(draft) => match catalogue::create(&app.db, draft)? {
+                Ok(entry) => Reply::json(201, &entry),
+                Err(why) => Reply::refused(&why),
+            },
+        },
+        // What each line of a form would link to if it were saved as it is.
+        (Method::Post, ["match"], _) => match sent::<Vec<catalogue::Line>>(body, "a list of lines")
+        {
+            Err(reply) => reply,
+            Ok(lines) => {
+                let names = catalogue::Names::read(&app.db)?;
+                let links: Vec<_> = lines.iter().map(|line| names.link(line)).collect();
+                Reply::json(200, &links)
+            }
+        },
+        (Method::Put, [_], Some(id)) => match sent(body, "an ingredient") {
+            Err(reply) => reply,
+            Ok(draft) => match catalogue::update(&app.db, id, draft)? {
+                None => missing(),
+                Some(Ok(entry)) => Reply::json(200, &entry),
+                Some(Err(why)) => Reply::refused(&why),
+            },
+        },
+        (Method::Delete, [_], Some(id)) if catalogue::delete(&app.db, id)? => Reply::empty(),
+        (Method::Post, [_, "merge"], Some(id)) => match sent::<Merge>(body, "a merge") {
+            Err(reply) => reply,
+            Ok(merge) => catalogue::merge(&app.db, id, merge.into)?
+                .map_or_else(missing, |entry| Reply::json(200, &entry)),
+        },
+        (Method::Put | Method::Delete, [_], _) => missing(),
+        _ => no_api(),
+    })
+}
+
 /// The request's recipe, cleaned, or the 400 that says what is wrong with it.
 fn cleaned(body: &[u8]) -> Result<crate::recipe::Clean, Reply> {
-    let draft: Draft = serde_json::from_slice(body)
-        .map_err(|e| Reply::error(400, &format!("That isn't a recipe: {e}")))?;
+    let draft: Draft = sent(body, "a recipe")?;
     draft.cleaned().map_err(|why| Reply::refused(&why))
 }
 

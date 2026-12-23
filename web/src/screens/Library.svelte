@@ -2,7 +2,9 @@
   import { ApiError, fetchRecipes, type RecipeSummary } from "../lib/api";
   import { servingsText, tint } from "../lib/recipe";
   import Empty from "../components/Empty.svelte";
+  import Icon from "../components/Icon.svelte";
   import Screen from "../components/Screen.svelte";
+  import Sheet from "../components/Sheet.svelte";
   import { link } from "../nav.svelte";
 
   /** Whether the Library is on show rather than under a recipe; it reads
@@ -15,6 +17,12 @@
   let failure = $state<string | null>(null);
   let query = $state("");
   let tag = $state<string | null>(null);
+  let isMoreOpen = $state(false);
+
+  function follow(event: MouseEvent) {
+    isMoreOpen = false;
+    link(event);
+  }
 
   async function load() {
     failure = null;
@@ -43,6 +51,9 @@
 
 <Screen title="Library" fill={recipes !== null && recipes.length > 0}>
   {#snippet action()}
+    <button type="button" class="ui-icon outlined more" aria-label="More" onclick={() => (isMoreOpen = true)}>
+      <Icon name="more" width={3} />
+    </button>
     <a class="add" href="/recipes/new" onclick={link}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"
         stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -120,7 +131,29 @@
   {/if}
 </Screen>
 
+{#if isMoreOpen}
+  <Sheet title="More" onclose={() => (isMoreOpen = false)}>
+    <a class="place" href="/catalogue" onclick={follow}>
+      <Icon name="book" size={22} />
+      <span class="ui-grow"><span class="ui-name">Catalogue</span><br />
+        <span class="ui-note">Ingredients, their other names and packages</span></span>
+      <Icon name="next" size={18} />
+    </a>
+    <button type="button" class="ui-btn big" onclick={() => (isMoreOpen = false)}>Close</button>
+  </Sheet>
+{/if}
+
 <style>
+  .more {
+    margin-left: auto;
+  }
+  .place {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    min-height: 56px;
+    color: var(--fg-strong);
+  }
   .add {
     display: flex;
     align-items: center;

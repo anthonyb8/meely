@@ -1,6 +1,7 @@
 //! meely: a meal-prep planner for one, served as a web app from this
 //! machine. `meely serve` starts it; what is saved lives in one SQLite file.
 
+mod catalogue;
 mod photos;
 mod recipe;
 mod serve;

@@ -1,0 +1,232 @@
+/* The controls the screens share. A screen's own look stays in the screen. */
+.ui-btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 24px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg-high);
+  color: var(--fg-strong);
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  cursor: pointer;
+}
+.ui-btn.green {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--on-accent);
+}
+.ui-btn.plain {
+  align-self: flex-start;
+  padding: 0 4px;
+  border-color: transparent;
+  background: none;
+  color: var(--green);
+}
+.ui-btn.danger {
+  border-color: transparent;
+  background: none;
+  color: var(--red);
+}
+.ui-btn.big {
+  min-height: 48px;
+  width: 100%;
+}
+.ui-btn.small {
+  min-height: 36px;
+  padding: 0 14px;
+  font-size: 14px;
+}
+.ui-btn:disabled {
+  border-color: transparent;
+  background: var(--bg-high);
+  color: var(--muted);
+  cursor: default;
+}
+.ui-icon {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: none;
+  color: var(--fg-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  cursor: pointer;
+}
+.ui-icon.outlined {
+  border: 1px solid var(--line-strong);
+  background: var(--bg-high);
+}
+.ui-icon.muted {
+  color: var(--muted);
+}
+.ui-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ui-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ui-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background-color: var(--bg-raised);
+  color: var(--fg-strong);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.ui-input::placeholder {
+  color: var(--muted);
+}
+.ui-input[aria-invalid="true"] {
+  border-color: var(--red);
+}
+.ui-input[type="number"] {
+  appearance: textfield;
+}
+.ui-input[type="number"]::-webkit-inner-spin-button,
+.ui-input[type="number"]::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+select.ui-input {
+  appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a89984' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 18px;
+}
+.ui-failure {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: var(--red-bg);
+  color: var(--fg-strong);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.ui-h {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--fg-strong);
+}
+.ui-section {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--yellow);
+}
+.ui-box {
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--bg-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-list {
+  margin: 0;
+  padding: 6px 12px;
+  list-style: none;
+  border-radius: 14px;
+  background: var(--bg-raised);
+}
+.ui-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.ui-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.ui-row > .ui-field {
+  flex: 1 1 0;
+}
+.ui-grow {
+  flex: 1;
+  min-width: 0;
+}
+.ui-name {
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 600;
+  color: var(--fg-strong);
+}
+.ui-note {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.ui-tag {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--bg-high);
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.ui-tag.green {
+  background: var(--green);
+  color: var(--on-accent);
+}
+.ui-tag.yellow {
+  background: var(--yellow);
+  color: var(--on-accent);
+}
+.ui-tag.blue {
+  background: var(--blue);
+  color: var(--on-accent);
+}
+.ui-tag.red {
+  background: var(--red-bg);
+  color: var(--fg-strong);
+}
+.ui-chip {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 18px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ui-chip[aria-pressed="true"] {
+  border-color: var(--green);
+  background: var(--green);
+  color: var(--on-accent);
+}
+.ui-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}

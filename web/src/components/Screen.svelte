@@ -35,7 +35,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
+    gap: 8px;
     /* The height of an action, so a heading sits in the same place on every
        tab, with or without one. */
     min-height: 44px;

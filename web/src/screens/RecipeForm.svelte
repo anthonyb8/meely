@@ -11,6 +11,9 @@
     type RecipeDraft,
     type TipKind,
   } from "../lib/api";
+  import Icon from "../components/Icon.svelte";
+  import LinkSheet from "../components/LinkSheet.svelte";
+  import { amountText, matchLines, type Line, type Link } from "../lib/catalogue";
   import { shrink, unsent } from "../lib/photo.svelte";
   import { back, replace } from "../nav.svelte";
 
@@ -212,6 +215,29 @@
     else back();
   }
 
+  // What each line links to in the catalogue, by the line's row; a row with
+  // no answer yet, or no name, has none.
+  let links = $state<Record<number, Link | null>>({});
+  let linking = $state<{ line: string; mode: "link" | "create" } | null>(null);
+
+  let asked = 0;
+  async function findLinks() {
+    const rows = groups.flatMap((g) => g.rows).filter((r) => r.name.trim());
+    const lines: Line[] = rows.map((r) => ({ name: r.name, unit: r.unit, quantity: r.quantity, quantity_max: r.quantity_max }));
+    const turn = ++asked;
+    // A failure leaves the last answer: the links are only a help here, and
+    // saving works them out again.
+    const found = lines.length ? await matchLines(lines).catch(() => null) : [];
+    if (found && turn === asked) links = Object.fromEntries(rows.map((r, n) => [r.key, found[n] ?? null]));
+  }
+
+  // Asked again shortly after a line changes, not at every key.
+  $effect(() => {
+    JSON.stringify(groups.map((g) => g.rows.map((r) => [r.name, r.unit, r.quantity, r.quantity_max])));
+    const timer = setTimeout(() => void findLinks(), 250);
+    return () => clearTimeout(timer);
+  });
+
   const isWrong = (field: string) => failure?.field === field;
   let shownPhoto = $derived(preview ?? (loaded?.photo ? `/photos/${loaded.photo.file}` : null));
   let isReady = $derived(id === null || loaded !== null);
@@ -321,6 +347,25 @@
                     <button type="button" class="x" aria-label="Remove {row.name.trim() || 'ingredient'}"
                       onclick={() => group.rows.splice(r, 1)}>×</button>
                   </div>
+                  {#if row.name.trim() && row.key in links}
+                    {@const link = links[row.key]}
+                    <div class="link" class:loose={!link || (link.base_amount === null && row.quantity !== null)}>
+                      <Icon name="link" size={14} />
+                      {#if !link}
+                        <span>Not linked</span>
+                        <button type="button" class="ui-btn small" aria-label="Link {row.name.trim()}"
+                          onclick={() => (linking = { line: row.name, mode: "link" })}>Link</button>
+                        <button type="button" class="ui-btn small" aria-label="Create {row.name.trim()}"
+                          onclick={() => (linking = { line: row.name, mode: "create" })}>Create</button>
+                      {:else if link.base_amount !== null}
+                        <span>{link.name} · {amountText(link.base_amount, link.base_unit)}</span>
+                      {:else if row.quantity !== null}
+                        <span>{link.name} · no weight for {row.unit.trim() ? `"${row.unit.trim()}"` : "one"}</span>
+                      {:else}
+                        <span>{link.name}</span>
+                      {/if}
+                    </div>
+                  {/if}
                   <button type="button" class="more" aria-expanded={row.isOpen} aria-controls="more-{row.key}"
                     onclick={() => (row.isOpen = !row.isOpen)}>
                     {row.isOpen ? "Less" : "More: up to, preparation, note"}
@@ -402,6 +447,14 @@
     {/if}
   </div>
 </div>
+
+{#if linking}
+  <LinkSheet line={linking.line} mode={linking.mode} onclose={() => (linking = null)}
+    onlinked={() => {
+      linking = null;
+      void findLinks();
+    }} />
+{/if}
 
 <style>
   .screen {
@@ -671,7 +724,7 @@
   }
   .line .unit {
     flex: none;
-    width: 58px;
+    width: 80px;
   }
   .name {
     flex: 1;
@@ -698,6 +751,24 @@
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
+  }
+  .link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-height: 28px;
+    padding-left: 4px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .link > :global(svg) {
+    color: var(--green);
+  }
+  .loose,
+  .loose > :global(svg) {
+    color: var(--yellow);
   }
   .extra {
     display: grid;

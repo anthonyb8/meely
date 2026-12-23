@@ -5,6 +5,8 @@
   import Screen from "./components/Screen.svelte";
   import TabBar from "./components/TabBar.svelte";
   import { nav, parse, type Tab } from "./nav.svelte";
+  import Catalogue from "./screens/Catalogue.svelte";
+  import Ingredient from "./screens/Ingredient.svelte";
   import Library from "./screens/Library.svelte";
   import Recipe from "./screens/Recipe.svelte";
   import RecipeForm from "./screens/RecipeForm.svelte";
@@ -49,6 +51,19 @@
     {#key recipe}
       <div class="layer over" transition:fly={slide} inert={route.screen !== "recipe"}>
         <Recipe id={recipe} isActive={route.screen === "recipe"} />
+      </div>
+    {/key}
+  {/if}
+  {#if route.screen === "catalogue" || route.screen === "ingredient"}
+    <div class="layer over" transition:fly={slide} inert={route.screen !== "catalogue"}>
+      <Catalogue isActive={route.screen === "catalogue"} />
+    </div>
+  {/if}
+  {#if route.screen === "ingredient"}
+    <!-- Keyed, so opening one while another slides away does not get its screen. -->
+    {#key route.id}
+      <div class="layer over" transition:fly={slide}>
+        <Ingredient id={route.id} />
       </div>
     {/key}
   {/if}

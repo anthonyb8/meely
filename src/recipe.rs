@@ -241,16 +241,16 @@ pub struct Clean {
     pub videos: Vec<Video>,
 }
 
-/// Why a recipe was not kept, in words for the form, and the field the form
-/// marks: `title`, `servings`, `servings_max`, `ingredients`, a macro's
-/// name, or `videos`.
+/// Why what a form sent was not kept, in words for the form, and the field the form
+/// marks: for a recipe `title`, `servings`, `servings_max`, `ingredients`, a
+/// macro's name, or `videos`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Refusal {
     pub message: String,
     pub field: &'static str,
 }
 
-fn refuse(field: &'static str, message: impl Into<String>) -> Refusal {
+pub fn refuse(field: &'static str, message: impl Into<String>) -> Refusal {
     Refusal {
         message: message.into(),
         field,

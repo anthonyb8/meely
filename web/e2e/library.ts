@@ -1,5 +1,6 @@
 import { deflateSync, crc32 } from "node:zlib";
 import type { Page, Request, Route } from "@playwright/test";
+import { Ingredients } from "./catalogue";
 import type { Recipe, RecipeDraft, RecipeSummary } from "../src/lib/api";
 
 /**
@@ -10,6 +11,7 @@ import type { Recipe, RecipeDraft, RecipeSummary } from "../src/lib/api";
  */
 export class Library {
   readonly recipes = new Map<number, Recipe>();
+  readonly ingredients = new Ingredients(this.recipes);
   readonly photos = new Map<string, Buffer>();
   /** How many photo uploads to answer with an error before taking one. */
   failPhotos = 0;
@@ -34,6 +36,9 @@ export class Library {
     const one = /^\/api\/recipes\/(\d+)(\/photos)?$/.exec(path);
     const recipe = one ? this.recipes.get(Number(one[1])) : undefined;
 
+    if (path.startsWith("/api/ingredients")) {
+      return this.ingredients.answer(route, path.slice("/api/ingredients".length), method);
+    }
     if (path.startsWith("/photos/")) {
       const bytes = this.photos.get(path.slice("/photos/".length));
       if (!bytes) return refuse(route, 404, "There is no such photo.");

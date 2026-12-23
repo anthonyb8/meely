@@ -9,6 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
+use crate::catalogue::{self, Line, Names};
 use crate::recipe::{
     Clean, Group, Ingredient, Macros, Photo, Platform, Recipe, Summary, Tip, TipKind, Video,
 };
@@ -16,8 +17,7 @@ use crate::recipe::{
 /// Each entry takes the database from the version before it to its own.
 const MIGRATIONS: &[&str] = &[
     // 1: the recipe library. Every row a recipe owns goes with it. `books`,
-    // `book_id`, `page`, `ingredient_id` and `grams` stay empty until
-    // importing (ANB-194) and the ingredient catalogue (ANB-193) fill them.
+    // `book_id` and `page` stay empty until a book is imported (ANB-194).
     "
     CREATE TABLE books (
         id INTEGER PRIMARY KEY,
@@ -111,6 +111,162 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX recipe_tags_tag ON recipe_tags(tag_id);
     ",
+    // 2: the ingredient catalogue, seeded with common groceries. Weights of a
+    // spoon, a can or a whole vegetable are round figures to start from. A
+    // line's `grams` becomes `base_amount`, since an ingredient may be counted
+    // in ml or each, and its table is rebuilt because SQLite adds no foreign
+    // key to a column that exists.
+    "
+    CREATE TABLE store_sections (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE,
+        position INTEGER NOT NULL
+    );
+    INSERT INTO store_sections (id, name, position) VALUES
+        (1, 'Meats', 1),
+        (2, 'Dairy', 2),
+        (3, 'Produce', 3),
+        (4, 'Spices & Seasonings', 4),
+        (5, 'Pantry', 5),
+        (6, 'Noodles & Pasta', 6),
+        (7, 'Other', 7);
+    CREATE TABLE ingredients (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        store_section_id INTEGER NOT NULL REFERENCES store_sections(id),
+        base_unit TEXT NOT NULL CHECK (base_unit IN ('g', 'ml', 'each'))
+    );
+    CREATE TABLE ingredient_aliases (
+        id INTEGER PRIMARY KEY,
+        ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+        alias TEXT NOT NULL UNIQUE COLLATE NOCASE
+    );
+    CREATE INDEX ingredient_aliases_ingredient ON ingredient_aliases(ingredient_id);
+    CREATE TABLE ingredient_conversions (
+        ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+        unit TEXT NOT NULL,
+        base_amount REAL NOT NULL CHECK (base_amount > 0),
+        PRIMARY KEY (ingredient_id, unit)
+    );
+    CREATE TABLE ingredient_packages (
+        id INTEGER PRIMARY KEY,
+        ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+        label TEXT NOT NULL,
+        base_amount REAL NOT NULL CHECK (base_amount > 0)
+    );
+    CREATE INDEX ingredient_packages_ingredient ON ingredient_packages(ingredient_id);
+
+    CREATE TABLE linked_ingredients (
+        id INTEGER PRIMARY KEY,
+        recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        group_id INTEGER REFERENCES ingredient_groups(id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        ingredient_id INTEGER REFERENCES ingredients(id) ON DELETE SET NULL,
+        quantity REAL,
+        quantity_max REAL,
+        unit TEXT NOT NULL,
+        base_amount REAL,
+        name TEXT NOT NULL,
+        preparation TEXT NOT NULL,
+        note TEXT NOT NULL,
+        optional INTEGER NOT NULL DEFAULT 0,
+        source_text TEXT NOT NULL
+    );
+    INSERT INTO linked_ingredients (id, recipe_id, group_id, position, quantity, quantity_max,
+                                    unit, name, preparation, note, optional, source_text)
+        SELECT id, recipe_id, group_id, position, quantity, quantity_max,
+               unit, name, preparation, note, optional, source_text FROM recipe_ingredients;
+    DROP TABLE recipe_ingredients;
+    ALTER TABLE linked_ingredients RENAME TO recipe_ingredients;
+    CREATE INDEX recipe_ingredients_recipe ON recipe_ingredients(recipe_id);
+    CREATE INDEX recipe_ingredients_ingredient ON recipe_ingredients(ingredient_id);
+
+    INSERT INTO ingredients (id, name, store_section_id, base_unit) VALUES
+        (1, 'Chicken Breast', 1, 'g'), (2, 'Top Sirloin Beef', 1, 'g'),
+        (3, 'Chicken Thighs', 1, 'g'), (4, 'Lean Ground Beef', 1, 'g'), (5, 'Shrimp', 1, 'g'),
+        (6, 'Salmon', 1, 'g'), (7, 'Reduced Fat Butter', 2, 'g'), (8, 'Butter', 2, 'g'),
+        (9, 'Cream Cheese', 2, 'g'), (10, 'Light Cream Cheese', 2, 'g'),
+        (11, '1% Milk', 2, 'ml'), (12, 'Skimmed Milk', 2, 'ml'), (13, 'Cottage Cheese', 2, 'g'),
+        (14, 'Parmesan Cheese', 2, 'g'), (15, 'Low Fat Cheddar Cheese', 2, 'g'),
+        (16, 'Feta Cheese', 2, 'g'), (17, 'Mozzarella Cheese', 2, 'g'),
+        (18, 'Greek Yogurt', 2, 'g'), (19, 'Eggs', 2, 'each'), (20, 'White Onion', 3, 'g'),
+        (21, 'Garlic', 3, 'g'), (22, 'White Potatoes', 3, 'g'), (23, 'Tomato', 3, 'g'),
+        (24, 'Parsley', 3, 'g'), (25, 'Green Onion', 3, 'g'), (26, 'Lemon', 3, 'each'),
+        (27, 'Bell Pepper', 3, 'g'), (28, 'Red Onion', 3, 'g'), (29, 'Cucumber', 3, 'g'),
+        (30, 'Cilantro', 3, 'g'), (31, 'Carrot', 3, 'g'), (32, 'Lime', 3, 'each'),
+        (33, 'Ginger', 3, 'g'), (34, 'Cherry Tomatoes', 3, 'g'), (35, 'Broccoli', 3, 'g'),
+        (36, 'Spinach', 3, 'g'), (37, 'Salt', 4, 'g'), (38, 'Paprika', 4, 'g'),
+        (39, 'Garlic Powder', 4, 'g'), (40, 'Black Pepper', 4, 'g'),
+        (41, 'Smoked Paprika', 4, 'g'), (42, 'Chilli Flakes', 4, 'g'), (43, 'Cumin', 4, 'g'),
+        (44, 'Onion Powder', 4, 'g'), (45, 'Dried Parsley', 4, 'g'),
+        (46, 'Dried Basil', 4, 'g'), (47, 'Chilli Powder', 4, 'g'),
+        (48, 'Garam Masala', 4, 'g'), (49, 'Thyme', 4, 'g'), (50, 'Oregano', 4, 'g'),
+        (51, 'Sumac', 4, 'g'), (52, 'Chipotle Chilli Flakes', 4, 'g'),
+        (53, 'Korean Red Pepper Flakes', 4, 'g'), (54, 'Honey', 5, 'g'),
+        (55, 'Dark Soy Sauce', 5, 'ml'), (56, 'Light Soy Sauce', 5, 'ml'),
+        (57, 'Reduced Sugar Ketchup', 5, 'g'), (58, 'Basmati Rice', 5, 'g'),
+        (59, 'Rice Vinegar', 5, 'ml'), (60, 'Chipotle Paste', 5, 'g'),
+        (61, 'Oyster Sauce', 5, 'g'), (62, 'Gochujang', 5, 'g'), (63, 'Black Beans', 5, 'g'),
+        (64, 'Mustard', 5, 'g'), (65, 'Chilli Garlic Paste', 5, 'g'),
+        (66, 'Tamarind Paste', 5, 'g'), (67, 'Jasmine Rice', 5, 'g'),
+        (68, 'Sugar Free BBQ Sauce', 5, 'g'), (69, 'Chopped Tomatoes', 5, 'g'),
+        (70, 'Tomato Paste', 5, 'g'), (71, 'Macaroni', 6, 'g'), (72, 'Penne', 6, 'g'),
+        (73, 'Linguine', 6, 'g'), (74, 'Rice Noodles', 6, 'g'), (75, 'Spaghetti', 6, 'g'),
+        (76, 'Fettuccine', 6, 'g'), (77, 'Egg Noodles', 6, 'g'), (78, 'Sesame Seeds', 7, 'g'),
+        (79, 'Cashew Nuts', 7, 'g'), (80, 'Baking Soda', 7, 'g'), (81, 'Baking Powder', 7, 'g'),
+        (82, 'Olive Oil', 7, 'ml'), (83, 'Peanut Butter', 7, 'g'), (84, 'Plain Flour', 7, 'g');
+    INSERT INTO ingredient_aliases (ingredient_id, alias) VALUES
+        (1, 'Chicken Breast Fillet'), (1, 'Raw Chicken Breast'), (1, 'Skinless Chicken Breast'),
+        (2, 'Topside Beef'), (2, 'Sirloin Steak'), (2, 'Beef Topside'),
+        (3, 'Boneless Skinless Chicken Thighs'), (3, 'Raw Chicken Thighs'),
+        (4, '95% Lean Ground Beef'), (4, 'Ground Beef'), (4, 'Beef Mince'),
+        (4, 'Lean Beef Mince'), (5, 'Prawns'), (5, 'King Prawns'), (5, 'Raw Shrimp'),
+        (6, 'Salmon Fillet'), (7, 'Light Butter'), (8, 'Unsalted Butter'),
+        (10, '50% Fat Cream Cheese'), (10, 'Low Fat Cream Cheese'), (11, 'Low Fat Milk'),
+        (12, 'Skim Milk'), (13, 'Low Fat Cottage Cheese'), (14, 'Parmesan'),
+        (14, 'Grated Parmesan'), (15, 'Low Fat Cheddar'), (15, 'Reduced Fat Cheddar'),
+        (16, 'Feta'), (17, 'Mozzarella'), (17, 'Low Fat Mozzarella'), (18, '0% Greek Yogurt'),
+        (18, 'Fat Free Greek Yogurt'), (19, 'Whole Eggs'), (19, 'Large Eggs'), (20, 'Onion'),
+        (20, 'Brown Onion'), (20, 'Yellow Onion'), (21, 'Garlic Cloves'), (21, 'Minced Garlic'),
+        (21, 'Garlic Paste'), (22, 'Potatoes'), (23, 'Fresh Tomatoes'), (24, 'Fresh Parsley'),
+        (25, 'Scallion'), (25, 'Spring Onion'), (27, 'Red Bell Pepper'),
+        (27, 'Green Bell Pepper'), (27, 'Yellow Bell Pepper'), (30, 'Coriander'),
+        (30, 'Fresh Coriander'), (30, 'Fresh Cilantro'), (33, 'Ginger Paste'),
+        (33, 'Fresh Ginger'), (33, 'Minced Ginger'), (35, 'Broccoli Florets'),
+        (36, 'Baby Spinach'), (36, 'Fresh Spinach'), (37, 'Sea Salt'), (37, 'Himalayan Salt'),
+        (39, 'Garlic Granules'), (40, 'Pepper'), (40, 'Ground Black Pepper'),
+        (42, 'Chili Flakes'), (42, 'Red Pepper Flakes'), (43, 'Ground Cumin'),
+        (43, 'Cumin Powder'), (44, 'Onion Granules'), (45, 'Dried Parsley Flakes'),
+        (47, 'Chili Powder'), (49, 'Dried Thyme'), (50, 'Dried Oregano'),
+        (52, 'Chipotle Flakes'), (53, 'Gochugaru'), (56, 'Soy Sauce'),
+        (56, 'Low Sodium Soy Sauce'), (57, 'Low Sugar Ketchup'), (57, 'Ketchup'),
+        (58, 'Uncooked Basmati Rice'), (59, 'Rice Wine Vinegar'), (62, 'Gochujang Paste'),
+        (63, 'Canned Black Beans'), (64, 'Dijon Mustard'), (65, 'Chili Garlic Paste'),
+        (65, 'Chilli Garlic Sauce'), (67, 'Uncooked Jasmine Rice'), (68, 'BBQ Sauce'),
+        (69, 'Canned Chopped Tomatoes'), (69, 'Tinned Tomatoes'), (70, 'Tomato Puree'),
+        (71, 'Macaroni Pasta'), (72, 'Penne Pasta'), (79, 'Cashews'),
+        (80, 'Bicarbonate of Soda'), (82, 'Extra Virgin Olive Oil'), (84, 'All Purpose Flour'),
+        (84, 'Flour');
+    INSERT INTO ingredient_conversions (ingredient_id, unit, base_amount) VALUES
+        (7, 'tbsp', 14), (8, 'tbsp', 14), (9, 'tbsp', 15), (10, 'tbsp', 15), (11, 'g', 0.97),
+        (12, 'g', 0.97), (13, 'cup', 225), (14, 'tbsp', 5), (15, 'cup', 113), (16, 'cup', 150),
+        (17, 'cup', 113), (18, 'tbsp', 17), (19, 'g', 0.02), (20, 'each', 150), (21, 'each', 5),
+        (21, 'clove', 5), (21, 'tsp', 5), (22, 'each', 200), (23, 'each', 120), (24, 'tbsp', 4),
+        (24, 'bunch', 50), (24, 'handful', 10), (25, 'each', 15), (26, 'g', 0.01),
+        (27, 'each', 150), (28, 'each', 150), (29, 'each', 300), (30, 'tbsp', 4),
+        (30, 'bunch', 30), (30, 'handful', 10), (31, 'each', 60), (32, 'g', 0.015),
+        (33, 'tsp', 5), (34, 'each', 15), (35, 'each', 350), (36, 'handful', 30),
+        (36, 'cup', 30), (37, 'tsp', 6), (38, 'tsp', 2.3), (39, 'tsp', 3.1), (40, 'tsp', 2.3),
+        (41, 'tsp', 2.3), (42, 'tsp', 1.8), (43, 'tsp', 2.1), (44, 'tsp', 2.4),
+        (45, 'tsp', 0.5), (46, 'tsp', 0.7), (47, 'tsp', 2.7), (48, 'tsp', 2), (49, 'tsp', 1),
+        (50, 'tsp', 1), (51, 'tsp', 2.5), (52, 'tsp', 1.8), (53, 'tsp', 2), (54, 'tbsp', 21),
+        (55, 'g', 0.85), (56, 'g', 0.85), (57, 'tbsp', 17), (58, 'cup', 185),
+        (58, 'g cooked', 0.37), (59, 'g', 1), (60, 'tbsp', 16), (61, 'tbsp', 18),
+        (62, 'tbsp', 20), (63, 'cup', 170), (63, 'can', 240), (64, 'tbsp', 15),
+        (65, 'tbsp', 16), (66, 'tbsp', 16), (67, 'cup', 185), (67, 'g cooked', 0.37),
+        (68, 'tbsp', 17), (69, 'can', 400), (70, 'tbsp', 16), (77, 'nest', 60), (78, 'tsp', 3),
+        (80, 'tsp', 5), (81, 'tsp', 4), (82, 'g', 1.09), (83, 'tbsp', 16), (84, 'tbsp', 8);
+    ",
 ];
 
 /// The database at `path`, created with its folder when missing, and
@@ -121,7 +277,12 @@ pub fn open(path: &Path) -> Result<Connection> {
     }
     let db = Connection::open(path).with_context(|| format!("opening {}", path.display()))?;
     db.pragma_update(None, "foreign_keys", true)?;
+    let was: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
     migrate(&db, path, MIGRATIONS)?;
+    if was == 1 {
+        // Recipes kept before there was a catalogue to link them to.
+        catalogue::relink_all(&db)?;
+    }
     Ok(db)
 }
 
@@ -442,6 +603,7 @@ pub fn update(db: &Connection, id: i64, recipe: &Clean) -> Result<bool> {
 
 /// The rows recipe `id` owns besides its photos, each list numbered from 0.
 fn insert_owned(tx: &Transaction, id: i64, recipe: &Clean) -> Result<()> {
+    let names = Names::read(tx)?;
     let mut position: i64 = 0;
     for (at, group) in (0_i64..).zip(&recipe.groups) {
         let group_id = if group.name.is_empty() {
@@ -454,10 +616,17 @@ fn insert_owned(tx: &Transaction, id: i64, recipe: &Clean) -> Result<()> {
             Some(tx.last_insert_rowid())
         };
         for line in &group.ingredients {
+            let link = names.link(&Line {
+                name: line.name.clone(),
+                unit: line.unit.clone(),
+                quantity: line.quantity,
+                quantity_max: line.quantity_max,
+            });
             tx.execute(
                 "INSERT INTO recipe_ingredients (recipe_id, group_id, position, quantity,
-                     quantity_max, unit, name, preparation, note, optional, source_text)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                     quantity_max, unit, name, preparation, note, optional, source_text,
+                     ingredient_id, base_amount)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                 params![
                     id,
                     group_id,
@@ -470,6 +639,8 @@ fn insert_owned(tx: &Transaction, id: i64, recipe: &Clean) -> Result<()> {
                     line.note,
                     line.optional,
                     line.source_text,
+                    link.as_ref().map(|l| l.ingredient_id),
+                    link.and_then(|l| l.base_amount),
                 ],
             )?;
             position += 1;
@@ -701,6 +872,34 @@ mod tests {
             width: 1600,
             height: 1200,
         }
+    }
+
+    #[test]
+    fn recipes_from_before_the_catalogue_are_kept_and_linked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("meely.db");
+        let db = opened(&path, &MIGRATIONS[..1]).unwrap();
+        db.execute_batch(
+            "INSERT INTO recipes (id, title, description, servings, created_at, updated_at)
+                 VALUES (7, 'Old', '', 1, 1, 1);
+             INSERT INTO recipe_ingredients (recipe_id, position, quantity, unit, name,
+                 preparation, note, source_text) VALUES (7, 0, 2, 'cloves', 'garlic', '', '', 'x');",
+        )
+        .unwrap();
+        drop(db);
+
+        let db = open(&path).unwrap();
+        let line = &get(&db, 7).unwrap().unwrap().groups[0].ingredients[0];
+        assert_eq!(
+            (line.name.as_str(), line.source_text.as_str()),
+            ("garlic", "x")
+        );
+        let amount: f64 = db
+            .query_row("SELECT base_amount FROM recipe_ingredients", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(amount, 10.0);
     }
 
     #[test]

@@ -7,7 +7,10 @@ export type Route =
   | { screen: Tab }
   | { screen: "recipe"; id: number }
   | { screen: "new" }
-  | { screen: "edit"; id: number };
+  | { screen: "edit"; id: number }
+  | { screen: "catalogue" }
+  /** One ingredient of the catalogue; null adds one. */
+  | { screen: "ingredient"; id: number | null };
 
 /** The screen for `path`. Any path the app does not know shows the Library,
  *  so a link into the app never lands on a blank page. */
@@ -16,6 +19,9 @@ export function parse(path: string): Route {
   if (/^\/groceries\/?$/.test(path)) return { screen: "groceries" };
   if (/^\/pantry\/?$/.test(path)) return { screen: "pantry" };
   if (/^\/recipes\/new\/?$/.test(path)) return { screen: "new" };
+  if (/^\/catalogue\/?$/.test(path)) return { screen: "catalogue" };
+  const ingredient = /^\/catalogue\/(new|\d+)\/?$/.exec(path);
+  if (ingredient) return { screen: "ingredient", id: ingredient[1] === "new" ? null : Number(ingredient[1]) };
   const recipe = /^\/recipes\/(\d+)(\/edit)?\/?$/.exec(path);
   if (recipe) return { screen: recipe[2] ? "edit" : "recipe", id: Number(recipe[1]) };
   return { screen: "library" };
@@ -25,7 +31,9 @@ export function parse(path: string): Route {
  *  on it, so there is nothing of the app's own to go back to. */
 function parent(path: string): string {
   const route = parse(path);
-  return route.screen === "edit" ? `/recipes/${route.id}` : "/";
+  if (route.screen === "edit") return `/recipes/${route.id}`;
+  if (route.screen === "ingredient") return "/catalogue";
+  return "/";
 }
 
 export const nav = $state({ path: location.pathname });
