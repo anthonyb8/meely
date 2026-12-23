@@ -209,6 +209,16 @@ pub fn save(db: &Connection, week: &str, batches: &[Batch]) -> Result<Result<(),
     Ok(kept)
 }
 
+/// What `week` would be with `batches`, kept nowhere.
+pub fn preview(db: &Connection, week: &str, batches: &[Batch]) -> Result<Result<Plan, Refused>> {
+    // Dropped without a commit, the transaction takes its changes back.
+    let tx = db.unchecked_transaction()?;
+    Ok(match replace(&tx, week, batches)? {
+        Ok(()) => Ok(read(&tx, week)?),
+        Err(why) => Err(why),
+    })
+}
+
 fn replace(tx: &Transaction, week: &str, batches: &[Batch]) -> Result<Result<(), Refused>> {
     if cooked_at(tx, week)?.is_some() {
         return Ok(Err(Refused::Cooked));

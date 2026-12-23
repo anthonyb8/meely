@@ -13,6 +13,7 @@
   import Recipe from "./screens/Recipe.svelte";
   import RecipeForm from "./screens/RecipeForm.svelte";
   import Settings from "./screens/Settings.svelte";
+  import Suggest from "./screens/Suggest.svelte";
 
   // The screens stack as a native app's do: the tabs stay underneath,
   // scrolled where they were, a recipe slides over them, and its form rises
@@ -26,6 +27,7 @@
   $effect.pre(() => {
     const { screen } = route;
     if (screen === "library" || screen === "plan" || screen === "groceries" || screen === "pantry") tab = screen;
+    if (screen === "suggest") tab = "plan";
   });
   let isRoot = $derived(route.screen === tab);
   // The recipe under its own edit form stays, so Cancel slides the form
@@ -65,6 +67,9 @@
         <Ingredient id={route.id} />
       </div>
     {/key}
+  {/if}
+  {#if route.screen === "suggest"}
+    <div class="layer over" transition:fly={slide}><Suggest /></div>
   {/if}
   {#if route.screen === "settings"}
     <div class="layer over" transition:fly={slide}><Settings /></div>

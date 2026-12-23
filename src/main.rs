@@ -14,6 +14,7 @@ mod queue;
 mod recipe;
 mod serve;
 mod store;
+mod suggest;
 
 use std::path::PathBuf;
 

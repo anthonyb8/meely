@@ -67,23 +67,19 @@ pub fn buy(need: f64, packages: &[Package], unit: BaseUnit) -> Vec<Pick> {
     if need <= HAIR {
         return Vec::new();
     }
-    let mut sizes: Vec<&Package> = packages.iter().collect();
-    sizes.sort_by(|a, b| b.base_amount.total_cmp(&a.base_amount));
-    let Some(largest) = sizes.first().map(|p| p.base_amount) else {
-        let whole = unit == BaseUnit::Each;
+    let mut packages: Vec<&Package> = packages.iter().collect();
+    packages.sort_by(|a, b| b.base_amount.total_cmp(&a.base_amount));
+    let sizes: Vec<f64> = packages.iter().map(|p| p.base_amount).collect();
+    if sizes.is_empty() {
         return vec![Pick {
             label: None,
             count: 1,
-            base_amount: if whole { (need - HAIR).ceil() } else { need },
+            base_amount: bought(need, &sizes, unit),
         }];
-    };
-    #[expect(clippy::cast_possible_truncation, reason = "a week's packages")]
-    let fewest = ((need - HAIR) / largest).ceil() as i64;
-    let mut best = (f64::INFINITY, Vec::new());
-    fill(need, fewest, &sizes, &mut Vec::new(), &mut best);
-    best.1
+    }
+    counts(need, &sizes)
         .into_iter()
-        .zip(sizes)
+        .zip(packages)
         .filter(|(count, _)| *count > 0)
         .map(|(count, package)| Pick {
             label: Some(package.label.clone()),
@@ -93,15 +89,36 @@ pub fn buy(need: f64, packages: &[Package], unit: BaseUnit) -> Vec<Pick> {
         .collect()
 }
 
+/// How much `buy` comes to for packages of `sizes`, largest first.
+pub fn bought(need: f64, sizes: &[f64], unit: BaseUnit) -> f64 {
+    if need <= HAIR {
+        0.0
+    } else if !sizes.is_empty() {
+        #[expect(clippy::cast_precision_loss, reason = "a week's packages")]
+        let sum = |(count, size): (i64, &f64)| count as f64 * size;
+        counts(need, sizes).into_iter().zip(sizes).map(sum).sum()
+    } else if unit == BaseUnit::Each {
+        (need - HAIR).ceil()
+    } else {
+        need
+    }
+}
+
+/// How many of each of `sizes`, largest first and at least one, to buy.
+fn counts(need: f64, sizes: &[f64]) -> Vec<i64> {
+    #[expect(clippy::cast_possible_truncation, reason = "a week's packages")]
+    let fewest = ((need - HAIR) / sizes[0]).ceil() as i64;
+    if sizes.len() == 1 {
+        return vec![fewest];
+    }
+    let mut best = (f64::INFINITY, Vec::new());
+    fill(need, fewest, sizes, &mut Vec::new(), &mut best);
+    best.1
+}
+
 /// Tries every way to make up `need` with exactly `left` packages of
 /// `sizes`, largest first, and keeps the one that buys least.
-fn fill(
-    need: f64,
-    left: i64,
-    sizes: &[&Package],
-    counts: &mut Vec<i64>,
-    best: &mut (f64, Vec<i64>),
-) {
+fn fill(need: f64, left: i64, sizes: &[f64], counts: &mut Vec<i64>, best: &mut (f64, Vec<i64>)) {
     let Some((size, smaller)) = sizes.split_first() else {
         let over = -need;
         if left == 0 && over >= -HAIR && over < best.0 - HAIR {
@@ -112,8 +129,8 @@ fn fill(
     for count in (0..=left).rev() {
         #[expect(clippy::cast_precision_loss, reason = "a week's packages")]
         let (still, room) = (
-            need - count as f64 * size.base_amount,
-            (left - count) as f64 * smaller.first().map_or(0.0, |p| p.base_amount),
+            need - count as f64 * size,
+            (left - count) as f64 * smaller.first().unwrap_or(&0.0),
         );
         // Fewer of this size can no longer cover the need.
         if room < still - HAIR {

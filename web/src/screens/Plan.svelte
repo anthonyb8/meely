@@ -145,6 +145,7 @@
 <Screen title="Plan" fill>
   {#snippet action()}
     {#if !isFixed}
+      <a class="ui-btn suggest" href="/plan/suggest" onclick={link}>Suggest</a>
       <button type="button" class="ui-btn green" onclick={add}><Icon name="plus" size={18} />Add</button>
     {/if}
   {/snippet}
@@ -158,7 +159,7 @@
       <Icon name="week" size={44} width={1.6} />
       <p class="title">{isPast ? "Nothing was planned" : "Nothing planned"}</p>
       {#if !isPast}
-        <p>Add recipes to cover the week's {plan.meals_needed} meals.</p>
+        <p>Add recipes, or let meely suggest a week.</p>
         <button type="button" class="ui-btn"
           onclick={() => change(copyWeek(planning.week, before))}>Copy {weekName(before).toLowerCase()}</button>
       {/if}
@@ -290,6 +291,9 @@
 {/if}
 
 <style>
+  .suggest {
+    margin-left: auto;
+  }
   .none {
     flex: 1;
     display: flex;

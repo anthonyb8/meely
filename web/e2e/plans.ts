@@ -1,7 +1,7 @@
 import type { Route } from "@playwright/test";
 import type { Link } from "../src/lib/catalogue";
 import type { Groceries, GroceryItem, WrittenLine } from "../src/lib/groceries";
-import type { Batch, Cooked, Day, Plan, Use } from "../src/lib/plan.svelte";
+import type { Batch, Cooked, Day, Plan, Suggestion, Use, Wish } from "../src/lib/plan.svelte";
 import { refuse, type Library } from "./library";
 
 /** The Wednesday the planning journeys happen on; its week starts on the 21st. */
@@ -10,6 +10,8 @@ export const WEEK = "2026-12-21";
 
 /** The weekly plans of a `Library`, answered as meely serve does. */
 export class Plans {
+  /** What each suggestion was asked for with. */
+  readonly wishes: Wish[] = [];
   readonly ticks = new Set<string>();
   readonly cooked = new Map<string, number>();
   /** How long a plan takes to read, in ms, as on a slow connection. */
@@ -25,6 +27,7 @@ export class Plans {
   async answer(route: Route, path: string, method: string) {
     const [week = "", action] = path.split("/");
     if (action === "groceries") return route.fulfill({ json: this.shop(week, route, path, method) });
+    if (action === "suggest") return route.fulfill({ json: this.suggest(week, route.request().postDataJSON() as Wish) });
     if (action === "cooked") return route.fulfill({ json: this.cook(week) });
     if (method === "PUT") {
       this.weeks.set(week, (route.request().postDataJSON() as { batches: Batch[] }).batches);
@@ -113,6 +116,27 @@ export class Plans {
       items: [...items.values()].filter((i) => i.buy.length > 0),
       written,
     };
+  }
+
+  /** Fills the week in the library's own order; meely's choice is tested in
+   *  Rust. */
+  private suggest(week: string, wish: Wish): Suggestion {
+    this.wishes.push(wish);
+    const was = this.weeks.get(week) ?? [];
+    const batches = [...wish.locked];
+    const reasons: Suggestion["reasons"] = [];
+    for (const { id, title } of this.library.recipes.values()) {
+      if (batches.some((b) => b.recipe_id === id) || wish.turned_down.includes(id)) continue;
+      this.weeks.set(week, batches);
+      const { meals_covered, meals_needed } = this.plan(week);
+      if (meals_covered >= meals_needed) break;
+      batches.push({ recipe_id: id, multiplier: 1 });
+      reasons.push({ recipe_id: id, text: `Uses the rest of the ${title.split(" ")[0]?.toLowerCase()}` });
+    }
+    this.weeks.set(week, batches);
+    const plan = this.plan(week);
+    this.weeks.set(week, was);
+    return { plan, reasons, left_g: 640 };
   }
 
   private cook(week: string): Cooked {

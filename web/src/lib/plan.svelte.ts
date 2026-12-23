@@ -69,6 +69,27 @@ export interface Cooked {
 /** Marks `week` cooked and takes what it used out of the pantry. */
 export const cookWeek = (week: string): Promise<Cooked> => call("POST", `/api/plans/${week}/cooked`);
 
+export interface Wish {
+  /** Batches that stay as they are. */
+  locked: Batch[];
+  prefer_favourites: boolean;
+  /** Recipes suggested before and not wanted. */
+  turned_down: number[];
+}
+
+export interface Suggestion {
+  /** The week as it would be, the locked batches first. */
+  plan: Plan;
+  /** One for each batch that was not locked. */
+  reasons: { recipe_id: number; text: string }[];
+  /** About how many grams would be left of what the week uses. */
+  left_g: number;
+}
+
+/** A week for `wish`, which nothing keeps until it is used. */
+export const suggestWeek = (week: string, wish: Wish): Promise<Suggestion> =>
+  call("POST", `/api/plans/${week}/suggest`, JSON.stringify(wish));
+
 let last: Promise<unknown> = Promise.resolve();
 
 /** Changes what `week` cooks. Changes run one after another, each on the plan

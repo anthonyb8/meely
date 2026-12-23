@@ -38,6 +38,13 @@ Only the text of the recipe pages is sent to Anthropic: the PDF, its photos and 
 Ctrl-C stops it, and the same command carries on from where it was.
 Make a key at <https://platform.claude.com/settings/keys>.
 
+### Plan a week
+
+Set rough daily goals under More, then Settings, in the Library.
+Plan holds the week's batches and shows the meals they cover and how an average day sits against the goals; Suggest fills the rest of the week with recipes that share ingredients and leave little over.
+Groceries lists what the week needs beyond the pantry, in packages; tick lines off in the store, then put them away to add them to the pantry.
+Marking the week cooked takes what it used back out of the pantry.
+
 Before a newer meely changes the layout of a database that already holds data, it copies the file aside to `meely.db.before-v<N>` beside it, N being the first version it applies.
 A database written by a newer meely is refused rather than read.
 

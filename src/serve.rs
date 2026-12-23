@@ -20,6 +20,7 @@ use crate::plan;
 use crate::queue;
 use crate::recipe::{Draft, Refusal};
 use crate::store;
+use crate::suggest;
 
 mod assets {
     include!(concat!(env!("OUT_DIR"), "/assets.rs"));
@@ -195,6 +196,13 @@ fn plans(
         (Method::Put, []) => match sent::<Batches>(body, "a plan") {
             Err(reply) => return Ok(reply),
             Ok(sent) => plan::save(&app.db, week, &sent.batches)?,
+        },
+        (Method::Post, ["suggest"]) => match sent(body, "what to suggest") {
+            Err(reply) => return Ok(reply),
+            Ok(wish) => match suggest::suggest(&app.db, week, &wish)? {
+                Ok(suggestion) => return Ok(Reply::json(200, &suggestion)),
+                Err(why) => Err(why),
+            },
         },
         (Method::Post, ["copy"]) => match sent::<Copy>(body, "a week to copy") {
             Err(reply) => return Ok(reply),
