@@ -76,7 +76,17 @@ export function back(): void {
   }
 }
 
+const leaving = new Set<() => void>();
+
+/** Runs `last` as the browser goes back, while the screen being left is
+ *  still whole. Returns what stops that. */
+export function beforeBack(last: () => void): () => void {
+  leaving.add(last);
+  return () => leaving.delete(last);
+}
+
 window.addEventListener("popstate", () => {
+  for (const last of leaving) last();
   depth = (history.state as { depth?: number } | null)?.depth ?? 0;
   nav.path = location.pathname;
 });

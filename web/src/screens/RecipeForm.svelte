@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import {
     ApiError,
     createRecipe,
@@ -19,7 +19,7 @@
   import { shrink, unsent } from "../lib/photo.svelte";
   import { pageText } from "../lib/recipe";
   import { acceptRecipe, fetchImports, fetchReview, type Review } from "../lib/imports";
-  import { back, replace } from "../nav.svelte";
+  import { back, beforeBack, replace } from "../nav.svelte";
 
   /** The recipe to edit; null writes a new one. With `isReview`, it is one an
    *  import found: its page shows beside it, and it is accepted into the
@@ -105,6 +105,52 @@
   // The one to check after this one: the next in the queue, else its first.
   let following = $derived(queue[at + 1] ?? queue.find((other) => other !== id) ?? null);
 
+  // A waiting recipe as it was read or last kept, to tell whether it changed.
+  let kept = "";
+  const isChanged = () => isReview && loaded !== null && (photo !== null || JSON.stringify(draft()) !== kept);
+
+  /** Keeps what was changed on a waiting recipe, which stays in the queue. */
+  async function keep() {
+    if (loaded === null || !isChanged()) return;
+    const own = loaded.id;
+    const now = draft();
+    await saveRecipe(own, now);
+    kept = JSON.stringify(now);
+    if (photo) {
+      await uploadPhoto(own, photo);
+      photo = null;
+    }
+  }
+
+  /** Leaves a waiting recipe by `way` once its changes are kept; one that
+   *  cannot be kept stays on screen and says why. */
+  async function keepThen(way: () => void) {
+    if (isSaving) return;
+    isSaving = true;
+    failure = null;
+    try {
+      await keep();
+      way();
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Something went wrong saving this recipe.";
+      failure = { message: `${message} Nothing was saved.`, field: err instanceof ApiError ? err.field : null };
+      await tick();
+      alertBox?.scrollIntoView({ block: "start" });
+    } finally {
+      isSaving = false;
+    }
+  }
+
+  // The phone's own back gesture cannot be held, so it keeps the changes on
+  // its way out, ahead of the list being read again.
+  onDestroy(beforeBack(() => void keep().catch(() => undefined)));
+
+  /** Counts what is on screen as kept: it was accepted or discarded. */
+  function settle() {
+    kept = JSON.stringify(draft());
+    photo = null;
+  }
+
   function leave() {
     if (following === null) back();
     else replace(`/import/${following}`);
@@ -139,6 +185,7 @@
         review = found;
         queue = waiting.map((w) => w.id);
         fill(found.recipe);
+        kept = JSON.stringify(draft());
       } else {
         fill(await fetchRecipe(id));
       }
@@ -215,6 +262,7 @@
     failure = null;
     try {
       await deleteRecipe(id);
+      settle();
       leave();
     } catch (err) {
       failure = { message: err instanceof ApiError ? err.message : "Something went wrong discarding it.", field: null };
@@ -255,8 +303,10 @@
       }
     }
     isSaving = false;
-    if (isReview) leave();
-    else if (id === null) replace(`/recipes/${saved.id}`);
+    if (isReview) {
+      settle();
+      leave();
+    } else if (id === null) replace(`/recipes/${saved.id}`);
     else back();
   }
 
@@ -297,9 +347,9 @@
   <header>
     <div class="bar">
       {#if isReview}
-        <button type="button" class="ui-icon" aria-label="Back" onclick={back}><Icon name="back" size={22} /></button>
+        <button type="button" class="ui-icon" aria-label="Back" onclick={() => keepThen(back)}><Icon name="back" size={22} /></button>
         <h1>{at >= 0 ? `Review ${at + 1} of ${queue.length}` : "Review"}</h1>
-        <button type="button" class="ui-icon" aria-label="Next recipe" disabled={queue.length < 2} onclick={leave}>
+        <button type="button" class="ui-icon" aria-label="Next recipe" disabled={queue.length < 2} onclick={() => keepThen(leave)}>
           <Icon name="next" size={22} />
         </button>
       {:else}

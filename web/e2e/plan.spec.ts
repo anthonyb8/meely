@@ -121,3 +121,12 @@ test("a screen left alone reads its week once", async ({ page }) => {
     expect(reads, path).toBe(0);
   }
 });
+
+test("a day just past 10% off its goal does not read as within it", async ({ page }) => {
+  const library = await kitchen(page);
+  // 4 servings of 235.2 g are 134.4 g a day, 10.4% short of 150.
+  library.seed({ title: "Protein pots", protein_g: 235.2, calories: 0 });
+  library.plans.weeks.set(WEEK, [{ recipe_id: 4, multiplier: 1 }]);
+  await page.goto("/plan");
+  await expect(page.getByRole("group", { name: "Protein", exact: true })).toContainText("10% under your goal");
+});

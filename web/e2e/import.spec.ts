@@ -117,3 +117,41 @@ test("no imports, a stopped one and a page that could not be read each say what 
   await expect(page.getByText("Page 24 could not be read.")).toBeVisible();
   await shot(page, info.outputPath("import-stopped.png"));
 });
+
+test("what was changed on a waiting recipe is still there after leaving it", async ({ page }) => {
+  const library = kitchen();
+  await library.serve(page);
+  const title = page.getByLabel("Title");
+  await page.goto("/import");
+  await page.getByRole("link", { name: "Harissa traybake" }).click();
+  await title.fill("Changed, then Next");
+  await page.getByRole("button", { name: "Next recipe" }).click();
+  await expect(page.getByRole("heading", { name: "Review 1 of 2" })).toHaveCount(0);
+  await expect(title).toHaveValue("Bean bowl");
+  await title.fill("Changed, then Back");
+  await page.getByRole("button", { name: "Back" }).last().click();
+  await expect(page).toHaveURL("/import");
+  await expect(title).toHaveCount(0);
+  await page.getByRole("link", { name: "Changed, then Next" }).click();
+  await title.fill("Changed, then the phone's own back");
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "Changed, then Back" })).toBeVisible();
+  await expect.poll(() => library.recipes.get(2)?.title).toBe("Changed, then the phone's own back");
+
+  // A change that cannot be kept holds the recipe on screen and says why.
+  await expect(title).toHaveCount(0);
+  await page.getByRole("link", { name: "Changed, then Back" }).click();
+  await title.fill("");
+  await page.getByRole("button", { name: "Next recipe" }).click();
+  await expect(page.getByRole("alert")).toHaveText("A recipe needs a title. Nothing was saved.");
+  expect(library.waiting.size).toBe(2);
+
+  // Accepting keeps the recipe once, in the library, and not again on the way out.
+  await title.fill("Accepted bowl");
+  let saves = 0;
+  page.on("request", (request) => (saves += Number(request.method() === "PUT")));
+  await page.getByRole("button", { name: "Accept" }).click();
+  await expect(page.getByRole("heading", { name: "Review 1 of 1" })).toBeVisible();
+  expect(library.recipes.get(3)?.title).toBe("Accepted bowl");
+  expect(saves).toBe(0);
+});

@@ -9,8 +9,9 @@
   const count = (n: number) => Math.round(n).toLocaleString("en-US");
   let share = $derived((100 * day.amount) / day.goal);
   let words = $derived.by(() => {
+    // The server says what is within; a rounded share would call 10.4% off so.
+    if (day.fit === "good" && share <= 110) return "Within 10% of your goal";
     const off = Math.round(Math.abs(share - 100));
-    if (off <= 10) return "Within 10% of your goal";
     return `${off}% ${share < 100 ? "under" : "over"} your goal`;
   });
 </script>
