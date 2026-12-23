@@ -11,6 +11,7 @@ export type Route =
   | { screen: "catalogue" }
   /** One ingredient of the catalogue; null adds one. */
   | { screen: "ingredient"; id: number | null }
+  | { screen: "settings" }
   | { screen: "import" }
   /** A recipe an import found, waiting to be checked. */
   | { screen: "review"; id: number };
@@ -25,6 +26,7 @@ export function parse(path: string): Route {
   if (/^\/catalogue\/?$/.test(path)) return { screen: "catalogue" };
   const ingredient = /^\/catalogue\/(new|\d+)\/?$/.exec(path);
   if (ingredient) return { screen: "ingredient", id: ingredient[1] === "new" ? null : Number(ingredient[1]) };
+  if (/^\/settings\/?$/.test(path)) return { screen: "settings" };
   if (/^\/import\/?$/.test(path)) return { screen: "import" };
   const review = /^\/import\/(\d+)\/?$/.exec(path);
   if (review) return { screen: "review", id: Number(review[1]) };

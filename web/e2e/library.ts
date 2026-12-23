@@ -1,6 +1,7 @@
 import { deflateSync, crc32 } from "node:zlib";
 import type { Page, Request, Route } from "@playwright/test";
 import { Ingredients } from "./catalogue";
+import type { Goals } from "../src/lib/goals";
 import type { Import, Review, WaitingRecipe } from "../src/lib/imports";
 import type { Recipe, RecipeDraft, RecipeSummary } from "../src/lib/api";
 
@@ -14,6 +15,7 @@ export class Library {
   readonly recipes = new Map<number, Recipe>();
   readonly ingredients = new Ingredients(this.recipes);
   readonly photos = new Map<string, Buffer>();
+  goals: Goals = { calories: null, protein_g: null, meals_per_day: 2 };
   imports: Import[] = [];
   /** The page each waiting recipe was read from, by the recipe's id; the rest
    *  are in the library. */
@@ -43,6 +45,10 @@ export class Library {
 
     if (path.startsWith("/api/ingredients")) {
       return this.ingredients.answer(route, path.slice("/api/ingredients".length), method);
+    }
+    if (path === "/api/goals") {
+      if (method === "PUT") this.goals = request.postDataJSON() as Goals;
+      return route.fulfill({ json: this.goals });
     }
     if (path === "/api/imports") return route.fulfill({ json: { imports: this.imports, waiting: this.queue() } });
     const waits = /^\/api\/imports\/waiting\/(\d+)(\/accept)?$/.exec(path);
@@ -84,7 +90,7 @@ export class Library {
       recipe.photo = { file, width: 0, height: 0 };
       return route.fulfill({ json: recipe });
     }
-    if (method === "GET") return route.fulfill({ json: recipe });
+    if (method === "GET") return route.fulfill({ json: { ...recipe, is_high_protein: this.isHighProtein(recipe) } });
     if (method === "PUT") {
       const draft = drafted(request);
       if (!draft.title.trim()) return refuse(route, 400, "A recipe needs a title.", "title");
@@ -110,12 +116,18 @@ export class Library {
       steps: draft.steps.map((s) => s.trim()).filter(Boolean),
       tips: draft.tips.filter((t) => t.text.trim()),
       videos: draft.videos.filter((v) => v.url.trim()).map((v) => ({ platform: "youtube", url: v.url.trim() })),
+      is_high_protein: false,
       photo: was?.photo ?? null,
       created_at: was?.created_at ?? 1_765_700_000,
       updated_at: 1_765_700_000,
     };
     this.recipes.set(id, recipe);
     return recipe;
+  }
+
+  private isHighProtein(r: Recipe): boolean {
+    const goal = this.goals.protein_g;
+    return goal !== null && r.protein_g !== null && r.protein_g * this.goals.meals_per_day >= goal;
   }
 
   private queue(): WaitingRecipe[] {
@@ -146,6 +158,7 @@ export class Library {
         servings_max: r.servings_max,
         serving_label: r.serving_label,
         protein_g: r.protein_g,
+        is_high_protein: this.isHighProtein(r),
         favourite: r.favourite,
         tags: r.tags,
         photo: r.photo?.file ?? null,

@@ -18,6 +18,7 @@
   let failure = $state<string | null>(null);
   let query = $state("");
   let tag = $state<string | null>(null);
+  let isHighProtein = $state(false);
   let isMoreOpen = $state(false);
 
   // How many imported recipes wait to be checked, asked as the menu opens; a
@@ -50,13 +51,15 @@
   });
 
   let tags = $derived([...new Set((recipes ?? []).flatMap((r) => r.tags))].sort());
+  let hasHighProtein = $derived(isHighProtein || (recipes ?? []).some((r) => r.is_high_protein));
   // The server lists favourites first, then by title, and the filter keeps that order.
   let shown = $derived.by(() => {
     const words = query.trim().toLowerCase();
     return (recipes ?? []).filter(
       (r) =>
         (!words || [r.title, ...r.ingredients].join("\n").toLowerCase().includes(words)) &&
-        (tag === null || r.tags.includes(tag)),
+        (tag === null || r.tags.includes(tag)) &&
+        (!isHighProtein || r.is_high_protein),
     );
   });
 </script>
@@ -94,8 +97,12 @@
         <span class="hidden">Search recipes</span>
         <input type="search" placeholder="Search titles and ingredients" bind:value={query} />
       </label>
-      {#if tags.length > 0}
+      {#if tags.length > 0 || hasHighProtein}
         <div class="chips" role="group" aria-label="Tags">
+          {#if hasHighProtein}
+            <button type="button" class="chip" aria-pressed={isHighProtein}
+              onclick={() => (isHighProtein = !isHighProtein)}>high protein</button>
+          {/if}
           {#each tags as name (name)}
             <button type="button" class="chip" aria-pressed={tag === name}
               onclick={() => (tag = tag === name ? null : name)}>{name}</button>
@@ -127,8 +134,9 @@
               <span class="meta">
                 {servingsText(r)}{#if r.protein_g !== null}&nbsp;· {Math.round(r.protein_g)} g protein{/if}
               </span>
-              {#if r.tags.length > 0}
+              {#if r.tags.length > 0 || r.is_high_protein}
                 <div class="tags">
+                  {#if r.is_high_protein}<span class="ui-tag green">high protein</span>{/if}
                   {#each r.tags as t (t)}<span class="tag">{t}</span>{/each}
                 </div>
               {/if}
@@ -156,6 +164,12 @@
       <span class="ui-grow"><span class="ui-name">Import</span><br />
         <span class="ui-note">Recipes read from a PDF</span></span>
       {#if waiting > 0}<span class="ui-tag yellow">{waiting} to review</span>{:else}<Icon name="next" size={18} />{/if}
+    </a>
+    <a class="place" href="/settings" onclick={follow}>
+      <Icon name="gear" size={22} />
+      <span class="ui-grow"><span class="ui-name">Settings</span><br />
+        <span class="ui-note">Daily calories, protein and meals</span></span>
+      <Icon name="next" size={18} />
     </a>
     <button type="button" class="ui-btn big" onclick={() => (isMoreOpen = false)}>Close</button>
   </Sheet>

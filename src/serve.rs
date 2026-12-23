@@ -12,6 +12,7 @@ use serde_json::json;
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::catalogue;
+use crate::goals;
 use crate::photos;
 use crate::queue;
 use crate::recipe::{Draft, Refusal};
@@ -127,9 +128,24 @@ fn api(app: &App, method: &Method, rest: &str, body: &[u8]) -> anyhow::Result<Re
     match parts.as_slice() {
         ["recipes", rest @ ..] => recipes(app, method, rest, body),
         ["ingredients", rest @ ..] => ingredients(app, method, rest, body),
+        ["goals"] => goals(app, method, body),
         ["imports", rest @ ..] => imports(app, method, rest, body),
         _ => Ok(no_api()),
     }
+}
+
+fn goals(app: &App, method: &Method, body: &[u8]) -> anyhow::Result<Reply> {
+    Ok(match method {
+        Method::Get => Reply::json(200, &goals::read(&app.db)?),
+        Method::Put => match sent(body, "a set of goals") {
+            Err(reply) => reply,
+            Ok(goals) => match goals::save(&app.db, &goals)? {
+                Ok(()) => Reply::json(200, &goals),
+                Err(why) => Reply::refused(&why),
+            },
+        },
+        _ => Reply::error(405, "That can't be done to your goals."),
+    })
 }
 
 /// Imports and the recipes that wait to be checked. One is edited and

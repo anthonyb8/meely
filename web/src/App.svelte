@@ -11,6 +11,7 @@
   import Library from "./screens/Library.svelte";
   import Recipe from "./screens/Recipe.svelte";
   import RecipeForm from "./screens/RecipeForm.svelte";
+  import Settings from "./screens/Settings.svelte";
 
   // The screens stack as a native app's do: the tabs stay underneath,
   // scrolled where they were, a recipe slides over them, and its form rises
@@ -67,6 +68,9 @@
         <Ingredient id={route.id} />
       </div>
     {/key}
+  {/if}
+  {#if route.screen === "settings"}
+    <div class="layer over" transition:fly={slide}><Settings /></div>
   {/if}
   {#if route.screen === "import" || route.screen === "review"}
     <div class="layer over" transition:fly={slide} inert={route.screen !== "import"}>

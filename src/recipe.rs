@@ -199,6 +199,8 @@ pub struct Recipe {
     pub steps: Vec<String>,
     pub tips: Vec<Tip>,
     pub videos: Vec<Video>,
+    /// Whether a portion gives its share of the day's protein goal.
+    pub is_high_protein: bool,
     /// The cover photo, if it has one.
     pub photo: Option<Photo>,
     /// Unix seconds.
@@ -216,6 +218,7 @@ pub struct Summary {
     pub servings_max: Option<i64>,
     pub serving_label: Option<String>,
     pub protein_g: Option<f64>,
+    pub is_high_protein: bool,
     pub favourite: bool,
     pub tags: Vec<String>,
     /// The cover photo's file, if it has one.

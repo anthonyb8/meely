@@ -3,6 +3,7 @@
 //! it; what is saved lives in one SQLite file.
 
 mod catalogue;
+mod goals;
 mod import;
 mod pdf;
 mod photos;

@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use crate::catalogue::{self, Line, Names};
+use crate::goals;
 use crate::recipe::{
     Clean, Group, Ingredient, Macros, Photo, Platform, Recipe, Summary, Tip, TipKind, Video,
 };
@@ -297,6 +298,16 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (import_id, page)
     );
     ",
+    // 4: the daily goals, one row that is only ever changed.
+    "
+    CREATE TABLE goals (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        calories REAL,
+        protein_g REAL,
+        meals_per_day INTEGER NOT NULL
+    );
+    INSERT INTO goals (id, meals_per_day) VALUES (1, 2);
+    ",
 ];
 
 /// The database at `path`, created with its folder when missing, and
@@ -378,6 +389,7 @@ pub fn list(db: &Connection) -> Result<Vec<Summary>> {
         db,
         "SELECT recipe_id, file FROM recipe_photos WHERE is_cover ORDER BY position",
     )?;
+    let goals = goals::read(db)?;
     let mut query = db.prepare(
         "SELECT id, title, servings, servings_max, serving_label, protein_g, favourite
          FROM recipes WHERE NOT queued ORDER BY favourite DESC, title COLLATE NOCASE, id",
@@ -391,6 +403,7 @@ pub fn list(db: &Connection) -> Result<Vec<Summary>> {
             serving_label: r.get(4)?,
             protein_g: r.get(5)?,
             favourite: r.get(6)?,
+            is_high_protein: false,
             tags: Vec::new(),
             photo: None,
             ingredients: Vec::new(),
@@ -399,6 +412,7 @@ pub fn list(db: &Connection) -> Result<Vec<Summary>> {
     let mut list = Vec::new();
     for row in rows {
         let mut summary = row?;
+        summary.is_high_protein = goals.is_high_protein(summary.protein_g);
         summary.tags = tags.remove(&summary.id).unwrap_or_default();
         summary.ingredients = ingredients.remove(&summary.id).unwrap_or_default();
         summary.photo = photos
@@ -434,6 +448,7 @@ pub fn get(db: &Connection, id: i64) -> Result<Option<Recipe>> {
     else {
         return Ok(None);
     };
+    recipe.is_high_protein = goals::read(db)?.is_high_protein(recipe.macros.protein_g);
 
     recipe.tags = texts(
         db,
@@ -544,6 +559,7 @@ fn head(r: &Row) -> rusqlite::Result<Recipe> {
         favourite: r.get(10)?,
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
+        is_high_protein: false,
         tags: Vec::new(),
         groups: Vec::new(),
         steps: Vec::new(),

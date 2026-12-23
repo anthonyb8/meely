@@ -72,6 +72,8 @@ export interface Recipe extends RecipeDraft {
   id: number;
   servings: number;
   videos: Video[];
+  /** Whether a portion gives its share of the day's protein goal. */
+  is_high_protein: boolean;
   photo: Photo | null;
   /** Unix seconds. */
   created_at: number;
@@ -86,6 +88,7 @@ export interface RecipeSummary {
   servings_max: number | null;
   serving_label: string | null;
   protein_g: number | null;
+  is_high_protein: boolean;
   favourite: boolean;
   tags: string[];
   /** The cover photo's file, if it has one. */

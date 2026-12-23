@@ -186,7 +186,10 @@
         </div>
 
         <section class="macros" aria-label="Per serving">
-          <span class="per">{servingsText(recipe)} · per serving</span>
+          <div class="ui-row">
+            <span class="per ui-grow">{servingsText(recipe)} · per serving</span>
+            {#if recipe.is_high_protein}<span class="ui-tag green">high protein</span>{/if}
+          </div>
           <div class="tiles">
             {#each macros as m (m.label)}
               <div class="tile">
