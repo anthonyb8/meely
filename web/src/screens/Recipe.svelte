@@ -2,8 +2,10 @@
   import { tick } from "svelte";
   import { cubicOut } from "svelte/easing";
   import { fade, fly } from "svelte/transition";
+  import Icon from "../components/Icon.svelte";
   import { ApiError, deleteRecipe, fetchRecipe, saveRecipe, uploadPhoto, type Recipe } from "../lib/api";
   import { unsent } from "../lib/photo.svelte";
+  import { fetchPlan, thisWeek, toggleBatch, type Plan } from "../lib/plan.svelte";
   import { measure, PLATFORM_NAMES, servingsText, tint } from "../lib/recipe";
   import { back, link } from "../nav.svelte";
 
@@ -29,8 +31,26 @@
     }
   }
 
+  // Whether it is planned this week; null while that is not known.
+  let isPlanned = $state<boolean | null>(null);
+  const showPlan = (read: Plan) => (isPlanned = read.batches.some((b) => b.recipe_id === id));
+  async function togglePlanned() {
+    if (isPlanned === null || isBusy) return;
+    isBusy = true;
+    trouble = null;
+    try {
+      showPlan(await toggleBatch(thisWeek(), id, isPlanned));
+    } catch (err) {
+      trouble = err instanceof ApiError ? err.message : "Something went wrong changing the plan.";
+    } finally {
+      isBusy = false;
+    }
+  }
+
   $effect(() => {
-    if (isActive) void load();
+    if (!isActive) return;
+    void load();
+    fetchPlan(thisWeek()).then(showPlan, () => (isPlanned = null));
   });
 
   // The screen stays awake while a recipe is open, so it can be read at the
@@ -202,6 +222,12 @@
           </div>
         </section>
 
+        {#if isPlanned !== null}
+          <button type="button" class="ui-btn big plan" class:planned={isPlanned} aria-pressed={isPlanned} onclick={togglePlanned}>
+            <Icon name={isPlanned ? "check" : "plus"} />{isPlanned ? "In this week" : "Add to this week"}
+          </button>
+        {/if}
+
         {#each recipe.videos as video (video.url)}
           <a class="video" href={video.url} target="_blank" rel="noopener noreferrer">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
@@ -262,7 +288,8 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-line"
       transition:fly={{ y: 320, duration: 240, easing: cubicOut, opacity: 1 }}>
       <h2 id="delete-title">Delete this recipe?</h2>
-      <p id="delete-line">{recipe.title} {recipe.photo ? "and its photo are" : "is"} removed for good.</p>
+      <p id="delete-line">{recipe.title} {recipe.photo ? "and its photo are" : "is"} removed for good{#if recipe.weeks_planned > 0}, and from
+        the {recipe.weeks_planned === 1 ? "week" : `${recipe.weeks_planned} weeks`} it is planned in{/if}.</p>
       <button type="button" class="confirm" disabled={isBusy} onclick={remove}>Delete</button>
       <button type="button" class="keep" bind:this={keep} onclick={() => (isAsking = false)}>Keep it</button>
     </div>
@@ -420,6 +447,13 @@
   .label {
     font-size: 12px;
     color: var(--muted);
+  }
+  /* The big buttons sit closer together than the sections around them. */
+  .plan + .video {
+    margin-top: -12px;
+  }
+  .planned {
+    color: var(--green);
   }
   .video {
     display: flex;

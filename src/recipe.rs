@@ -201,6 +201,8 @@ pub struct Recipe {
     pub videos: Vec<Video>,
     /// Whether a portion gives its share of the day's protein goal.
     pub is_high_protein: bool,
+    /// How many weeks it is planned in, which deleting it takes it out of.
+    pub weeks_planned: i64,
     /// The cover photo, if it has one.
     pub photo: Option<Photo>,
     /// Unix seconds.

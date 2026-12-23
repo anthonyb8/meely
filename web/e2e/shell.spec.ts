@@ -4,6 +4,7 @@
 // again, rather than a blank page.
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { shot } from "./fixtures";
+import { Library } from "./library";
 
 /** Answers the Library's list as meely serve does while it holds no recipes. */
 async function noRecipes(route: Route) {
@@ -15,7 +16,7 @@ function tab(page: Page, name: string) {
 }
 
 test("the Library opens empty, and each tab shows its own empty screen", async ({ page }, info) => {
-  await page.route("**/api/recipes", noRecipes);
+  await new Library().serve(page);
   await page.goto("/");
 
   await expect(page.getByRole("heading", { name: "Library" })).toBeVisible();
@@ -29,7 +30,7 @@ test("the Library opens empty, and each tab shows its own empty screen", async (
   await shot(page, info.outputPath("library-empty.png"));
 
   for (const [name, path, empty] of [
-    ["Plan", "/plan", "No plan yet"],
+    ["Plan", "/plan", "Nothing planned"],
     ["Groceries", "/groceries", "Nothing to buy yet"],
     ["Pantry", "/pantry", "Pantry is empty"],
   ] as const) {

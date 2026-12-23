@@ -1,11 +1,13 @@
 <script lang="ts">
   import { ApiError, fetchRecipes, type RecipeSummary } from "../lib/api";
   import { fetchImports } from "../lib/imports";
-  import { servingsText, tint } from "../lib/recipe";
+  import { fetchPlan, thisWeek, toggleBatch, type Plan } from "../lib/plan.svelte";
+  import { servingsText } from "../lib/recipe";
   import Empty from "../components/Empty.svelte";
   import Icon from "../components/Icon.svelte";
   import Screen from "../components/Screen.svelte";
   import Sheet from "../components/Sheet.svelte";
+  import Thumb from "../components/Thumb.svelte";
   import { link } from "../nav.svelte";
 
   /** Whether the Library is on show rather than under a recipe; it reads
@@ -37,6 +39,20 @@
     link(event);
   }
 
+  // The recipes planned this week; null while that is not known, and the
+  // cards then offer no way to plan them.
+  let planned = $state<Set<number> | null>(null);
+  let trouble = $state<string | null>(null);
+  const showPlan = (read: Plan) => (planned = new Set(read.batches.map((b) => b.recipe_id)));
+  async function plan(id: number, isPlanned: boolean) {
+    trouble = null;
+    try {
+      showPlan(await toggleBatch(thisWeek(), id, isPlanned));
+    } catch (err) {
+      trouble = err instanceof ApiError ? err.message : "Something went wrong changing the plan.";
+    }
+  }
+
   async function load() {
     failure = null;
     try {
@@ -47,7 +63,9 @@
   }
 
   $effect(() => {
-    if (isActive) void load();
+    if (!isActive) return;
+    void load();
+    fetchPlan(thisWeek()).then(showPlan, () => (planned = null));
   });
 
   let tags = $derived([...new Set((recipes ?? []).flatMap((r) => r.tags))].sort());
@@ -110,18 +128,12 @@
         </div>
       {/if}
     </div>
+    {#if trouble !== null}<div class="failure" role="alert">{trouble}</div>{/if}
     <ul class="cards">
       {#each shown as r (r.id)}
         <li>
           <a class="card" href="/recipes/{r.id}" onclick={link}>
-            {#if r.photo}
-              <img class="thumb" src="/photos/{r.photo}" alt="" loading="lazy" />
-            {:else}
-              <div class="thumb" style:background={tint(r.id)} aria-hidden="true">
-                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="var(--on-accent)" stroke-opacity="0.45"
-                  stroke-width="1.6" stroke-linecap="round"><path d="M3 12h18a9 9 0 0 1-18 0zM8 8c0-2 2-2 2-4M13 8c0-2 2-2 2-4" /></svg>
-              </div>
-            {/if}
+            <Thumb id={r.id} photo={r.photo} size={84} />
             <div class="about">
               <div class="top">
                 <span class="title">{r.title}</span>
@@ -142,6 +154,13 @@
               {/if}
             </div>
           </a>
+          {#if planned !== null}
+            {@const isPlanned = planned.has(r.id)}
+            <button type="button" class="ui-icon outlined" class:planned={isPlanned} aria-pressed={isPlanned}
+              aria-label="{r.title} in this week" onclick={() => plan(r.id, isPlanned)}>
+              <Icon name={isPlanned ? "check" : "plus"} />
+            </button>
+          {/if}
         </li>
       {/each}
     </ul>
@@ -318,23 +337,23 @@
     flex-direction: column;
     gap: 10px;
   }
+  .cards li {
+    display: flex;
+    align-items: center;
+    padding-right: 10px;
+    border-radius: 14px;
+    background: var(--bg-raised);
+  }
   .card {
+    flex: 1;
+    min-width: 0;
     display: flex;
     gap: 12px;
     padding: 10px;
-    border-radius: 14px;
-    background: var(--bg-raised);
     color: inherit;
   }
-  .thumb {
-    flex: none;
-    width: 84px;
-    height: 84px;
-    border-radius: 10px;
-    object-fit: cover;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  .planned {
+    color: var(--green);
   }
   .about {
     flex: 1;

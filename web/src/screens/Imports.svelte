@@ -1,10 +1,10 @@
 <script lang="ts">
   import Icon from "../components/Icon.svelte";
   import Page from "../components/Page.svelte";
+  import Thumb from "../components/Thumb.svelte";
   import Waiting from "../components/Waiting.svelte";
   import { why } from "../lib/catalogue";
   import { fetchImports, type Import, type Imports } from "../lib/imports";
-  import { tint } from "../lib/recipe";
   import { link } from "../nav.svelte";
 
   /** Read again each time it comes back from under a recipe's check, and
@@ -55,7 +55,7 @@
           <span class="ui-name ui-grow">{i.file_name}</span>
           <span class="ui-tag {MARKS[i.status]}">{i.status}</span>
         </div>
-        <div class="track" role="progressbar" aria-label="Pages read" aria-valuenow={percent(i)}>
+        <div class="ui-track" role="progressbar" aria-label="Pages read" aria-valuenow={percent(i)}>
           <div class="{MARKS[i.status]}" style:width="{percent(i)}%"></div>
         </div>
         <p class="ui-note">
@@ -81,11 +81,7 @@
         {#each read.waiting as w (w.id)}
           <li>
             <a href="/import/{w.id}" onclick={link}>
-              {#if w.photo}
-                <img class="thumb" src="/photos/{w.photo}" alt="" loading="lazy" />
-              {:else}
-                <span class="thumb" style:background={tint(w.id)}><Icon name="bowl" size={30} width={1.6} /></span>
-              {/if}
+              <Thumb id={w.id} photo={w.photo} size={64} />
               <span class="ui-grow about">
                 <span class="ui-name">{w.title}</span>
                 <span class="ui-note">{read.imports.length > 1 ? `${w.book} · ` : ""}Page {w.page}</span>
@@ -141,24 +137,13 @@
   .missed {
     color: var(--yellow);
   }
-  .track {
-    height: 10px;
-    border-radius: 5px;
-    background: var(--bg-high);
-    overflow: hidden;
-  }
-  .track div {
-    height: 100%;
-    border-radius: 5px;
-    transition: width 300ms;
-  }
-  .track .blue {
+  .ui-track .blue {
     background: var(--blue);
   }
-  .track .red {
+  .ui-track .red {
     background: var(--red);
   }
-  .track .green {
+  .ui-track .green {
     background: var(--green);
   }
   ul {
@@ -177,17 +162,6 @@
     border-radius: 14px;
     background: var(--bg-raised);
     color: inherit;
-  }
-  .thumb {
-    flex: none;
-    width: 64px;
-    height: 64px;
-    border-radius: 10px;
-    object-fit: cover;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: rgb(29 32 33 / 0.5);
   }
   .about {
     display: flex;

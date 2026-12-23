@@ -7,6 +7,7 @@ mod goals;
 mod import;
 mod pdf;
 mod photos;
+mod plan;
 mod queue;
 mod recipe;
 mod serve;

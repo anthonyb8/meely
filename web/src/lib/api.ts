@@ -74,6 +74,8 @@ export interface Recipe extends RecipeDraft {
   videos: Video[];
   /** Whether a portion gives its share of the day's protein goal. */
   is_high_protein: boolean;
+  /** How many weeks it is planned in. */
+  weeks_planned: number;
   photo: Photo | null;
   /** Unix seconds. */
   created_at: number;

@@ -223,6 +223,17 @@ select.ui-input {
   background: var(--green);
   color: var(--on-accent);
 }
+.ui-track {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--bg-high);
+  overflow: hidden;
+}
+.ui-track > div {
+  height: 100%;
+  border-radius: 5px;
+  transition: width 300ms;
+}
 .ui-hidden {
   position: absolute;
   width: 1px;

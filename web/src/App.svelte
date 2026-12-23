@@ -9,6 +9,7 @@
   import Imports from "./screens/Imports.svelte";
   import Ingredient from "./screens/Ingredient.svelte";
   import Library from "./screens/Library.svelte";
+  import Plan from "./screens/Plan.svelte";
   import Recipe from "./screens/Recipe.svelte";
   import RecipeForm from "./screens/RecipeForm.svelte";
   import Settings from "./screens/Settings.svelte";
@@ -20,9 +21,12 @@
   const slide = { x: window.innerWidth, duration: 280, easing: cubicOut, opacity: 1 };
   const rise = { y: window.innerHeight, duration: 280, easing: cubicOut, opacity: 1 };
 
-  let tab = $derived<Tab>(
-    route.screen === "plan" || route.screen === "groceries" || route.screen === "pantry" ? route.screen : "library",
-  );
+  // The tab last on show stays under the screens opened over it.
+  let tab = $state<Tab>("library");
+  $effect.pre(() => {
+    const { screen } = route;
+    if (screen === "library" || screen === "plan" || screen === "groceries" || screen === "pantry") tab = screen;
+  });
   let isRoot = $derived(route.screen === tab);
   // The recipe under its own edit form stays, so Cancel slides the form
   // away from it rather than bringing it back.
@@ -31,7 +35,6 @@
   // The tabs that have nothing in them yet; each gets a screen of its own
   // when its issue builds it.
   const unbuilt = {
-    plan: { title: "Plan", empty: "No plan yet", line: "The week you plan shows here." },
     groceries: { title: "Groceries", empty: "Nothing to buy yet", line: "A planned week makes this list." },
     pantry: { title: "Pantry", empty: "Pantry is empty", line: "What you have on hand shows here." },
   };
@@ -41,6 +44,8 @@
   <div class="layer root" inert={!isRoot}>
     {#if tab === "library"}
       <Library isActive={isRoot} />
+    {:else if tab === "plan"}
+      <Plan isActive={isRoot} />
     {:else}
       {@const screen = unbuilt[tab]}
       <Screen title={screen.title}>

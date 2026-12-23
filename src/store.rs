@@ -308,6 +308,22 @@ const MIGRATIONS: &[&str] = &[
     );
     INSERT INTO goals (id, meals_per_day) VALUES (1, 2);
     ",
+    // 5: weekly plans. A deleted recipe leaves the weeks it was planned in.
+    "
+    CREATE TABLE plans (
+        id INTEGER PRIMARY KEY,
+        week_start TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE plan_batches (
+        id INTEGER PRIMARY KEY,
+        plan_id INTEGER NOT NULL REFERENCES plans(id) ON DELETE CASCADE,
+        recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+        multiplier INTEGER NOT NULL CHECK (multiplier >= 1),
+        position INTEGER NOT NULL,
+        UNIQUE (plan_id, recipe_id)
+    );
+    CREATE INDEX plan_batches_recipe ON plan_batches(recipe_id);
+    ",
 ];
 
 /// The database at `path`, created with its folder when missing, and
@@ -449,6 +465,11 @@ pub fn get(db: &Connection, id: i64) -> Result<Option<Recipe>> {
         return Ok(None);
     };
     recipe.is_high_protein = goals::read(db)?.is_high_protein(recipe.macros.protein_g);
+    recipe.weeks_planned = db.query_row(
+        "SELECT COUNT(*) FROM plan_batches WHERE recipe_id = ?1",
+        [id],
+        |r| r.get(0),
+    )?;
 
     recipe.tags = texts(
         db,
@@ -559,6 +580,7 @@ fn head(r: &Row) -> rusqlite::Result<Recipe> {
         favourite: r.get(10)?,
         created_at: r.get(11)?,
         updated_at: r.get(12)?,
+        weeks_planned: 0,
         is_high_protein: false,
         tags: Vec::new(),
         groups: Vec::new(),

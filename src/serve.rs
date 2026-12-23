@@ -14,6 +14,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 use crate::catalogue;
 use crate::goals;
 use crate::photos;
+use crate::plan;
 use crate::queue;
 use crate::recipe::{Draft, Refusal};
 use crate::store;
@@ -32,6 +33,18 @@ const MAX_PHOTO: u64 = 8 << 20;
 #[derive(Deserialize)]
 struct Merge {
     into: i64,
+}
+
+/// Everything a week cooks.
+#[derive(Deserialize)]
+struct Batches {
+    batches: Vec<plan::Batch>,
+}
+
+/// The week to copy into another.
+#[derive(Deserialize)]
+struct Copy {
+    from: String,
 }
 
 /// What the server answers from: the database, and the folder its photos
@@ -129,6 +142,7 @@ fn api(app: &App, method: &Method, rest: &str, body: &[u8]) -> anyhow::Result<Re
         ["recipes", rest @ ..] => recipes(app, method, rest, body),
         ["ingredients", rest @ ..] => ingredients(app, method, rest, body),
         ["goals"] => goals(app, method, body),
+        ["plans", week, rest @ ..] => plans(app, method, week, rest, body),
         ["imports", rest @ ..] => imports(app, method, rest, body),
         _ => Ok(no_api()),
     }
@@ -145,6 +159,40 @@ fn goals(app: &App, method: &Method, body: &[u8]) -> anyhow::Result<Reply> {
             },
         },
         _ => Reply::error(405, "That can't be done to your goals."),
+    })
+}
+
+fn plans(
+    app: &App,
+    method: &Method,
+    week: &str,
+    path: &[&str],
+    body: &[u8],
+) -> anyhow::Result<Reply> {
+    let not_a_week = || Reply::error(400, "A week is named by the date of its Monday.");
+    if !plan::is_week(&app.db, week)? {
+        return Ok(not_a_week());
+    }
+    let is_kept = match (method, path) {
+        (Method::Get, []) => true,
+        (Method::Put, []) => match sent::<Batches>(body, "a plan") {
+            Err(reply) => return Ok(reply),
+            Ok(sent) => plan::save(&app.db, week, &sent.batches)?,
+        },
+        (Method::Post, ["copy"]) => match sent::<Copy>(body, "a week to copy") {
+            Err(reply) => return Ok(reply),
+            Ok(copy) if !plan::is_week(&app.db, &copy.from)? => return Ok(not_a_week()),
+            Ok(copy) => plan::copy(&app.db, week, &copy.from)?,
+        },
+        _ => return Ok(no_api()),
+    };
+    Ok(if is_kept {
+        Reply::json(200, &plan::read(&app.db, week)?)
+    } else {
+        Reply::error(
+            400,
+            "A recipe in that plan is gone; it may have been deleted.",
+        )
     })
 }
 

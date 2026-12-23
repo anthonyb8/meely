@@ -1,6 +1,7 @@
 import { deflateSync, crc32 } from "node:zlib";
 import type { Page, Request, Route } from "@playwright/test";
 import { Ingredients } from "./catalogue";
+import { Plans } from "./plans";
 import type { Goals } from "../src/lib/goals";
 import type { Import, Review, WaitingRecipe } from "../src/lib/imports";
 import type { Recipe, RecipeDraft, RecipeSummary } from "../src/lib/api";
@@ -16,6 +17,7 @@ export class Library {
   readonly ingredients = new Ingredients(this.recipes);
   readonly photos = new Map<string, Buffer>();
   goals: Goals = { calories: null, protein_g: null, meals_per_day: 2 };
+  readonly plans = new Plans(this);
   imports: Import[] = [];
   /** The page each waiting recipe was read from, by the recipe's id; the rest
    *  are in the library. */
@@ -50,6 +52,7 @@ export class Library {
       if (method === "PUT") this.goals = request.postDataJSON() as Goals;
       return route.fulfill({ json: this.goals });
     }
+    if (path.startsWith("/api/plans/")) return this.plans.answer(route, path.slice("/api/plans/".length), method);
     if (path === "/api/imports") return route.fulfill({ json: { imports: this.imports, waiting: this.queue() } });
     const waits = /^\/api\/imports\/waiting\/(\d+)(\/accept)?$/.exec(path);
     if (waits) {
@@ -90,7 +93,7 @@ export class Library {
       recipe.photo = { file, width: 0, height: 0 };
       return route.fulfill({ json: recipe });
     }
-    if (method === "GET") return route.fulfill({ json: { ...recipe, is_high_protein: this.isHighProtein(recipe) } });
+    if (method === "GET") return route.fulfill({ json: { ...recipe, is_high_protein: this.isHighProtein(recipe), weeks_planned: this.plans.weeksOf(id) } });
     if (method === "PUT") {
       const draft = drafted(request);
       if (!draft.title.trim()) return refuse(route, 400, "A recipe needs a title.", "title");
@@ -117,6 +120,7 @@ export class Library {
       tips: draft.tips.filter((t) => t.text.trim()),
       videos: draft.videos.filter((v) => v.url.trim()).map((v) => ({ platform: "youtube", url: v.url.trim() })),
       is_high_protein: false,
+      weeks_planned: 0,
       photo: was?.photo ?? null,
       created_at: was?.created_at ?? 1_765_700_000,
       updated_at: 1_765_700_000,
@@ -171,7 +175,7 @@ function drafted(request: Request): RecipeDraft {
   return request.postDataJSON() as RecipeDraft;
 }
 
-function refuse(route: Route, status: number, error: string, field?: string) {
+export function refuse(route: Route, status: number, error: string, field?: string) {
   return route.fulfill({ status, json: { error, field } });
 }
 
