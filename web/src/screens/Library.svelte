@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ApiError, fetchRecipes, type RecipeSummary } from "../lib/api";
+  import { fetchImports } from "../lib/imports";
   import { servingsText, tint } from "../lib/recipe";
   import Empty from "../components/Empty.svelte";
   import Icon from "../components/Icon.svelte";
@@ -18,6 +19,17 @@
   let query = $state("");
   let tag = $state<string | null>(null);
   let isMoreOpen = $state(false);
+
+  // How many imported recipes wait to be checked, asked as the menu opens; a
+  // failure only leaves the count out, and the Import screen says why.
+  let waiting = $state(0);
+  function openMore() {
+    isMoreOpen = true;
+    fetchImports().then(
+      (read) => (waiting = read.waiting.length),
+      () => (waiting = 0),
+    );
+  }
 
   function follow(event: MouseEvent) {
     isMoreOpen = false;
@@ -51,7 +63,7 @@
 
 <Screen title="Library" fill={recipes !== null && recipes.length > 0}>
   {#snippet action()}
-    <button type="button" class="ui-icon outlined more" aria-label="More" onclick={() => (isMoreOpen = true)}>
+    <button type="button" class="ui-icon outlined more" aria-label="More" onclick={openMore}>
       <Icon name="more" width={3} />
     </button>
     <a class="add" href="/recipes/new" onclick={link}>
@@ -138,6 +150,12 @@
       <span class="ui-grow"><span class="ui-name">Catalogue</span><br />
         <span class="ui-note">Ingredients, their other names and packages</span></span>
       <Icon name="next" size={18} />
+    </a>
+    <a class="place" href="/import" onclick={follow}>
+      <Icon name="pdf" size={22} />
+      <span class="ui-grow"><span class="ui-name">Import</span><br />
+        <span class="ui-note">Recipes read from a PDF</span></span>
+      {#if waiting > 0}<span class="ui-tag yellow">{waiting} to review</span>{:else}<Icon name="next" size={18} />{/if}
     </a>
     <button type="button" class="ui-btn big" onclick={() => (isMoreOpen = false)}>Close</button>
   </Sheet>

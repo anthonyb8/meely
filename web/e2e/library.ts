@@ -1,6 +1,7 @@
 import { deflateSync, crc32 } from "node:zlib";
 import type { Page, Request, Route } from "@playwright/test";
 import { Ingredients } from "./catalogue";
+import type { Import, Review, WaitingRecipe } from "../src/lib/imports";
 import type { Recipe, RecipeDraft, RecipeSummary } from "../src/lib/api";
 
 /**
@@ -13,6 +14,10 @@ export class Library {
   readonly recipes = new Map<number, Recipe>();
   readonly ingredients = new Ingredients(this.recipes);
   readonly photos = new Map<string, Buffer>();
+  imports: Import[] = [];
+  /** The page each waiting recipe was read from, by the recipe's id; the rest
+   *  are in the library. */
+  readonly waiting = new Map<number, { page: number; text: string; duplicateOf: string | null }>();
   /** How many photo uploads to answer with an error before taking one. */
   failPhotos = 0;
   private next = 1;
@@ -38,6 +43,20 @@ export class Library {
 
     if (path.startsWith("/api/ingredients")) {
       return this.ingredients.answer(route, path.slice("/api/ingredients".length), method);
+    }
+    if (path === "/api/imports") return route.fulfill({ json: { imports: this.imports, waiting: this.queue() } });
+    const waits = /^\/api\/imports\/waiting\/(\d+)(\/accept)?$/.exec(path);
+    if (waits) {
+      const id = Number(waits[1]);
+      const from = this.waiting.get(id);
+      const recipe = this.recipes.get(id);
+      if (!from || !recipe) return refuse(route, 404, "That recipe is no longer waiting to be checked.");
+      if (waits[2]) {
+        this.waiting.delete(id);
+        return route.fulfill({ json: this.keep(id, drafted(request), recipe) });
+      }
+      const review: Review = { recipe, book: "Made Up", page: from.page, page_text: from.text, duplicate_of: from.duplicateOf };
+      return route.fulfill({ json: review });
     }
     if (path.startsWith("/photos/")) {
       const bytes = this.photos.get(path.slice("/photos/".length));
@@ -99,8 +118,26 @@ export class Library {
     return recipe;
   }
 
+  private queue(): WaitingRecipe[] {
+    return [...this.waiting].flatMap(([id, from]) => {
+      const recipe = this.recipes.get(id);
+      if (!recipe) return [];
+      const lines = recipe.groups.flatMap((g) => g.ingredients);
+      return {
+        id,
+        title: recipe.title,
+        photo: recipe.photo?.file ?? null,
+        book: "Made Up",
+        page: from.page,
+        unlinked: lines.filter((line) => !this.ingredients.link(line)).length,
+        duplicate_of: from.duplicateOf,
+      };
+    });
+  }
+
   private list(): RecipeSummary[] {
     return [...this.recipes.values()]
+      .filter((r) => !this.waiting.has(r.id))
       .sort((a, b) => Number(b.favourite) - Number(a.favourite) || a.title.localeCompare(b.title))
       .map((r) => ({
         id: r.id,

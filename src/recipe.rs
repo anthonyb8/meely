@@ -146,7 +146,7 @@ impl Platform {
 
     /// The platform `url` plays on, or None for a host the app has no
     /// button for.
-    fn of(url: &str) -> Option<Self> {
+    pub fn of(url: &str) -> Option<Self> {
         let rest = url
             .strip_prefix("https://")
             .or_else(|| url.strip_prefix("http://"))?;

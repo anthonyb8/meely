@@ -6,6 +6,7 @@
   import TabBar from "./components/TabBar.svelte";
   import { nav, parse, type Tab } from "./nav.svelte";
   import Catalogue from "./screens/Catalogue.svelte";
+  import Imports from "./screens/Imports.svelte";
   import Ingredient from "./screens/Ingredient.svelte";
   import Library from "./screens/Library.svelte";
   import Recipe from "./screens/Recipe.svelte";
@@ -64,6 +65,18 @@
     {#key route.id}
       <div class="layer over" transition:fly={slide}>
         <Ingredient id={route.id} />
+      </div>
+    {/key}
+  {/if}
+  {#if route.screen === "import" || route.screen === "review"}
+    <div class="layer over" transition:fly={slide} inert={route.screen !== "import"}>
+      <Imports isActive={route.screen === "import"} />
+    </div>
+  {/if}
+  {#if route.screen === "review"}
+    {#key route.id}
+      <div class="layer over" transition:fly={slide}>
+        <RecipeForm id={route.id} isReview />
       </div>
     {/key}
   {/if}

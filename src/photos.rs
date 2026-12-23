@@ -1,14 +1,13 @@
 //! Recipe photos, kept as files in the photos folder beside the database and
 //! named by the SHA-256 of their bytes, so the same image is stored once.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use imagesize::ImageType;
 use rusqlite::Connection;
-use sha2::{Digest, Sha256};
 
+use crate::hash;
 use crate::recipe::Photo;
 use crate::store;
 
@@ -26,12 +25,7 @@ pub fn keep(dir: &Path, bytes: &[u8]) -> Result<Result<Photo, &'static str>> {
     let Ok(size) = imagesize::blob_size(bytes) else {
         return Ok(Err("That photo could not be read. Try another one."));
     };
-    let mut file = String::with_capacity(64 + 5);
-    for byte in Sha256::digest(bytes) {
-        write!(file, "{byte:02x}").expect("writing to a String");
-    }
-    file.push('.');
-    file.push_str(ext);
+    let file = format!("{}.{ext}", hash(bytes));
 
     let path = dir.join(&file);
     if !path.is_file() {

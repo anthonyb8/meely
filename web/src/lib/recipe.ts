@@ -33,3 +33,14 @@ export function tint(id: number): string {
   const tints = ["var(--green)", "var(--yellow)", "var(--orange)", "var(--red)", "var(--aqua)"];
   return tints[id % tints.length] ?? "var(--green)";
 }
+
+/** A PDF page's text as it reads best: no empty lines, and a bullet, which
+ *  comes out as a stray character on a line of its own, with its line. */
+export function pageText(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n")
+    .replace(/^(?:z|[^\p{L}\p{N}])\n/gmu, "• ");
+}

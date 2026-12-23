@@ -3,6 +3,7 @@
   import {
     ApiError,
     createRecipe,
+    deleteRecipe,
     fetchRecipe,
     saveRecipe,
     uploadPhoto,
@@ -13,12 +14,17 @@
   } from "../lib/api";
   import Icon from "../components/Icon.svelte";
   import LinkSheet from "../components/LinkSheet.svelte";
+  import Sheet from "../components/Sheet.svelte";
   import { amountText, matchLines, type Line, type Link } from "../lib/catalogue";
   import { shrink, unsent } from "../lib/photo.svelte";
+  import { pageText } from "../lib/recipe";
+  import { acceptRecipe, fetchImports, fetchReview, type Review } from "../lib/imports";
   import { back, replace } from "../nav.svelte";
 
-  /** The recipe to edit; null writes a new one. */
-  let { id }: { id: number | null } = $props();
+  /** The recipe to edit; null writes a new one. With `isReview`, it is one an
+   *  import found: its page shows beside it, and it is accepted into the
+   *  library or discarded rather than saved. */
+  let { id, isReview = false }: { id: number | null; isReview?: boolean } = $props();
 
   const MACROS: { field: keyof Macros; label: string }[] = [
     { field: "calories", label: "kcal" },
@@ -91,6 +97,19 @@
   let failure = $state<{ message: string; field: string | null } | null>(null);
   let alertBox = $state<HTMLDivElement | null>(null);
 
+  // The page a waiting recipe was read from, and where it is in the queue.
+  let review = $state<Review | null>(null);
+  let queue = $state<number[]>([]);
+  let isDiscarding = $state(false);
+  let at = $derived(id === null ? -1 : queue.indexOf(id));
+  // The one to check after this one: the next in the queue, else its first.
+  let following = $derived(queue[at + 1] ?? queue.find((other) => other !== id) ?? null);
+
+  function leave() {
+    if (following === null) back();
+    else replace(`/import/${following}`);
+  }
+
   function fill(recipe: Recipe) {
     loaded = recipe;
     title = recipe.title;
@@ -115,7 +134,14 @@
     if (id === null) return;
     failedLoad = null;
     try {
-      fill(await fetchRecipe(id));
+      if (isReview) {
+        const [found, { waiting }] = await Promise.all([fetchReview(id), fetchImports()]);
+        review = found;
+        queue = waiting.map((w) => w.id);
+        fill(found.recipe);
+      } else {
+        fill(await fetchRecipe(id));
+      }
     } catch (err) {
       failedLoad = err instanceof ApiError ? err.message : "Something went wrong reading this recipe.";
     }
@@ -183,14 +209,32 @@
     };
   }
 
+  async function discard() {
+    if (id === null || isSaving) return;
+    isSaving = true;
+    failure = null;
+    try {
+      await deleteRecipe(id);
+      leave();
+    } catch (err) {
+      failure = { message: err instanceof ApiError ? err.message : "Something went wrong discarding it.", field: null };
+      await tick();
+      alertBox?.scrollIntoView({ block: "start" });
+    } finally {
+      isDiscarding = false;
+      isSaving = false;
+    }
+  }
+
   async function save(event: SubmitEvent) {
     event.preventDefault();
-    if (isSaving || !isReady) return;
+    if (isSaving || !isReady || unlinked > 0) return;
     isSaving = true;
     failure = null;
     let saved: Recipe;
     try {
-      saved = id === null ? await createRecipe(draft()) : await saveRecipe(id, draft());
+      if (id === null) saved = await createRecipe(draft());
+      else saved = await (isReview ? acceptRecipe : saveRecipe)(id, draft());
     } catch (err) {
       const message = err instanceof ApiError ? err.message : "Something went wrong saving this recipe.";
       failure = { message: `${message} Nothing was saved.`, field: err instanceof ApiError ? err.field : null };
@@ -211,7 +255,8 @@
       }
     }
     isSaving = false;
-    if (id === null) replace(`/recipes/${saved.id}`);
+    if (isReview) leave();
+    else if (id === null) replace(`/recipes/${saved.id}`);
     else back();
   }
 
@@ -238,6 +283,11 @@
     return () => clearTimeout(timer);
   });
 
+  // Only a waiting recipe has to have every line linked.
+  let unlinked = $derived(
+    isReview ? groups.flatMap((g) => g.rows).filter((r) => r.name.trim() && links[r.key] === null).length : 0,
+  );
+
   const isWrong = (field: string) => failure?.field === field;
   let shownPhoto = $derived(preview ?? (loaded?.photo ? `/photos/${loaded.photo.file}` : null));
   let isReady = $derived(id === null || loaded !== null);
@@ -246,11 +296,19 @@
 <div class="screen">
   <header>
     <div class="bar">
-      <button type="button" class="cancel" onclick={back}>Cancel</button>
-      <h1>{id === null ? "New recipe" : "Edit recipe"}</h1>
-      <button type="submit" form="recipe-form" class="save" disabled={isSaving || !isReady}>
-        {isSaving ? "Saving…" : "Save"}
-      </button>
+      {#if isReview}
+        <button type="button" class="ui-icon" aria-label="Back" onclick={back}><Icon name="back" size={22} /></button>
+        <h1>{at >= 0 ? `Review ${at + 1} of ${queue.length}` : "Review"}</h1>
+        <button type="button" class="ui-icon" aria-label="Next recipe" disabled={queue.length < 2} onclick={leave}>
+          <Icon name="next" size={22} />
+        </button>
+      {:else}
+        <button type="button" class="cancel" onclick={back}>Cancel</button>
+        <h1>{id === null ? "New recipe" : "Edit recipe"}</h1>
+        <button type="submit" form="recipe-form" class="save" disabled={isSaving || !isReady}>
+          {isSaving ? "Saving…" : "Save"}
+        </button>
+      {/if}
     </div>
   </header>
 
@@ -263,11 +321,18 @@
     {:else if !isReady}
       <div class="column"><p class="loading" role="status">Loading recipe…</p></div>
     {:else}
-      <form id="recipe-form" class="column" novalidate onsubmit={save}>
+      <form id="recipe-form" class="column" class:review={isReview} novalidate onsubmit={save}>
         {#if failure}
           <div class="failure" role="alert" bind:this={alertBox}>{failure.message}</div>
         {/if}
+        {#if unlinked > 0}
+          <p class="failure must">Link or create {unlinked === 1 ? "1 ingredient" : `${unlinked} ingredients`} before accepting.</p>
+        {/if}
+        {#if review?.duplicate_of}
+          <p class="failure must">It looks the same as {review.duplicate_of}.</p>
+        {/if}
 
+        <div class="beside">
         <div class="photo-field">
           <label class="photo" class:chosen={shownPhoto !== null}>
             <input class="hidden" type="file" accept="image/*" onchange={choosePhoto} />
@@ -282,6 +347,14 @@
             {/if}
           </label>
           {#if photoTrouble}<p class="trouble" role="alert">{photoTrouble}</p>{/if}
+        </div>
+
+        {#if review}
+          <section class="page-text" aria-label="The book's page">
+            <h2 class="ui-section">{review.book}, page {review.page}</h2>
+            <p>{pageText(review.page_text)}</p>
+          </section>
+        {/if}
         </div>
 
         <div class="fields">
@@ -442,12 +515,28 @@
           <button type="button" class="add" onclick={() => void append(videos, { key: keys++, url: "" }, "video")}>+ Add video link</button>
         </section>
 
-        <button type="submit" class="save-all" disabled={isSaving}>{isSaving ? "Saving…" : "Save recipe"}</button>
+        {#if isReview}
+          <div class="ui-row">
+            <button type="button" class="ui-btn danger" onclick={() => (isDiscarding = true)}>Discard</button>
+            <button type="submit" class="save-all ui-grow" disabled={isSaving || unlinked > 0}>
+              {isSaving ? "Saving…" : "Accept"}
+            </button>
+          </div>
+        {:else}
+          <button type="submit" class="save-all" disabled={isSaving}>{isSaving ? "Saving…" : "Save recipe"}</button>
+        {/if}
       </form>
     {/if}
   </div>
 </div>
 
+{#if isDiscarding}
+  <Sheet title="Discard this recipe?" onclose={() => (isDiscarding = false)}>
+    <p class="ui-note">{title} does not join the library. Importing the book again does not bring it back.</p>
+    <button type="button" class="ui-btn danger big" disabled={isSaving} onclick={discard}>Discard</button>
+    <button type="button" class="ui-btn big" onclick={() => (isDiscarding = false)}>Keep it</button>
+  </Sheet>
+{/if}
 {#if linking}
   <LinkSheet line={linking.line} mode={linking.mode} onclose={() => (linking = null)}
     onlinked={() => {
@@ -545,6 +634,50 @@
     font-size: 15px;
     font-weight: 600;
     cursor: pointer;
+  }
+  .must {
+    margin: 0;
+  }
+  .beside {
+    display: flex;
+    flex-direction: column;
+    gap: inherit;
+  }
+  .page-text {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .page-text p {
+    margin: 0;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--bg-raised);
+    font-size: 14px;
+    line-height: 1.45;
+    white-space: pre-line;
+  }
+  /* On a wide screen the book's page stays beside the form it is checked
+     against. */
+  @media (min-width: 1000px) {
+    .review {
+      max-width: 1032px;
+      display: grid;
+      grid-template-columns: 380px minmax(0, 1fr);
+      column-gap: 32px;
+      align-items: start;
+    }
+    .review > :global(*) {
+      grid-column: 2;
+    }
+    .review > .beside {
+      grid-column: 1;
+      grid-row: 1 / span 20;
+      position: sticky;
+      top: 16px;
+      max-height: calc(100vh - 100px);
+      overflow-y: auto;
+    }
   }
   .photo-field {
     display: flex;

@@ -26,6 +26,18 @@ Recipe photos are kept as files in a `photos` folder beside the database, each n
 Each line of a recipe is matched by name to an ingredient of the catalogue, which knows its other names, what its units weigh and the packages it is sold in; the catalogue starts with about 80 common groceries.
 To open it on a phone, share the port over the tailnet with `tether share 7878`.
 
+### Import a cookbook
+
+```sh
+export ANTHROPIC_API_KEY=<your key>
+meely import cookbook.pdf [--db PATH]
+```
+
+It reads every recipe in the PDF with Claude and puts each, with its photo and video links, in a queue on the app's Import screen; nothing joins the library until you accept it there.
+Only the text of the recipe pages is sent to Anthropic: the PDF, its photos and its links stay on your machine.
+Ctrl-C stops it, and the same command carries on from where it was.
+Make a key at <https://platform.claude.com/settings/keys>.
+
 Before a newer meely changes the layout of a database that already holds data, it copies the file aside to `meely.db.before-v<N>` beside it, N being the first version it applies.
 A database written by a newer meely is refused rather than read.
 

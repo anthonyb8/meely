@@ -13,6 +13,7 @@ use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::catalogue;
 use crate::photos;
+use crate::queue;
 use crate::recipe::{Draft, Refusal};
 use crate::store;
 
@@ -126,8 +127,37 @@ fn api(app: &App, method: &Method, rest: &str, body: &[u8]) -> anyhow::Result<Re
     match parts.as_slice() {
         ["recipes", rest @ ..] => recipes(app, method, rest, body),
         ["ingredients", rest @ ..] => ingredients(app, method, rest, body),
+        ["imports", rest @ ..] => imports(app, method, rest, body),
         _ => Ok(no_api()),
     }
+}
+
+/// Imports and the recipes that wait to be checked. One is edited and
+/// discarded like any recipe, by its id.
+fn imports(app: &App, method: &Method, path: &[&str], body: &[u8]) -> anyhow::Result<Reply> {
+    let missing = || Reply::error(404, "That recipe is no longer waiting to be checked.");
+    let id = path.get(1).and_then(|id| id.parse::<i64>().ok());
+    Ok(match (method, path, id) {
+        (Method::Get, [], _) => Reply::json(
+            200,
+            &json!({
+                "imports": queue::imports(&app.db)?,
+                "waiting": queue::waiting(&app.db)?,
+            }),
+        ),
+        (Method::Get, ["waiting", _], Some(id)) => {
+            queue::review(&app.db, id)?.map_or_else(missing, |r| Reply::json(200, &r))
+        }
+        (Method::Post, ["waiting", _, "accept"], Some(id)) => match cleaned(body) {
+            Err(reply) => reply,
+            Ok(recipe) => match queue::accept(&app.db, id, &recipe)? {
+                Ok(true) => Reply::json(200, &store::get(&app.db, id)?),
+                Ok(false) => missing(),
+                Err(why) => Reply::refused(&why),
+            },
+        },
+        _ => no_api(),
+    })
 }
 
 fn no_api() -> Reply {

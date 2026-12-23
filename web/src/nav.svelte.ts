@@ -10,7 +10,10 @@ export type Route =
   | { screen: "edit"; id: number }
   | { screen: "catalogue" }
   /** One ingredient of the catalogue; null adds one. */
-  | { screen: "ingredient"; id: number | null };
+  | { screen: "ingredient"; id: number | null }
+  | { screen: "import" }
+  /** A recipe an import found, waiting to be checked. */
+  | { screen: "review"; id: number };
 
 /** The screen for `path`. Any path the app does not know shows the Library,
  *  so a link into the app never lands on a blank page. */
@@ -22,6 +25,9 @@ export function parse(path: string): Route {
   if (/^\/catalogue\/?$/.test(path)) return { screen: "catalogue" };
   const ingredient = /^\/catalogue\/(new|\d+)\/?$/.exec(path);
   if (ingredient) return { screen: "ingredient", id: ingredient[1] === "new" ? null : Number(ingredient[1]) };
+  if (/^\/import\/?$/.test(path)) return { screen: "import" };
+  const review = /^\/import\/(\d+)\/?$/.exec(path);
+  if (review) return { screen: "review", id: Number(review[1]) };
   const recipe = /^\/recipes\/(\d+)(\/edit)?\/?$/.exec(path);
   if (recipe) return { screen: recipe[2] ? "edit" : "recipe", id: Number(recipe[1]) };
   return { screen: "library" };
@@ -33,6 +39,7 @@ function parent(path: string): string {
   const route = parse(path);
   if (route.screen === "edit") return `/recipes/${route.id}`;
   if (route.screen === "ingredient") return "/catalogue";
+  if (route.screen === "review") return "/import";
   return "/";
 }
 

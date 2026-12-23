@@ -9,7 +9,7 @@ use anyhow::Result;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 
-use crate::recipe::{Refusal, refuse};
+use crate::recipe::{Ingredient, Refusal, refuse};
 
 /// What an ingredient's amounts are counted in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +92,17 @@ pub struct Line {
     pub quantity: Option<f64>,
     #[serde(default)]
     pub quantity_max: Option<f64>,
+}
+
+impl Line {
+    pub fn of(line: &Ingredient) -> Self {
+        Self {
+            name: line.name.clone(),
+            unit: line.unit.clone(),
+            quantity: line.quantity,
+            quantity_max: line.quantity_max,
+        }
+    }
 }
 
 /// The ingredient a line points at, and the line's amount in its base unit
@@ -320,7 +331,9 @@ pub fn sections(db: &Connection) -> Result<Vec<Section>> {
 pub fn list(db: &Connection) -> Result<Vec<Entry>> {
     let mut query = db.prepare(
         "SELECT i.id, i.name, i.store_section_id, i.base_unit,
-                (SELECT COUNT(DISTINCT recipe_id) FROM recipe_ingredients WHERE ingredient_id = i.id)
+                (SELECT COUNT(DISTINCT l.recipe_id) FROM recipe_ingredients l
+                 JOIN recipes r ON r.id = l.recipe_id
+                 WHERE l.ingredient_id = i.id AND NOT r.queued)
          FROM ingredients i JOIN store_sections s ON s.id = i.store_section_id
          ORDER BY s.position, i.name COLLATE NOCASE",
     )?;

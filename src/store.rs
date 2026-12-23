@@ -267,6 +267,36 @@ const MIGRATIONS: &[&str] = &[
         (68, 'tbsp', 17), (69, 'can', 400), (70, 'tbsp', 16), (77, 'nest', 60), (78, 'tsp', 3),
         (80, 'tsp', 5), (81, 'tsp', 4), (82, 'g', 1.09), (83, 'tbsp', 16), (84, 'tbsp', 8);
     ",
+    // 3: imports. A recipe an import found is `queued` until it is accepted;
+    // discarding it deletes it, and what it was read from goes with it.
+    "
+    ALTER TABLE recipes ADD COLUMN queued INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE imports (
+        id INTEGER PRIMARY KEY,
+        book_id INTEGER NOT NULL REFERENCES books(id),
+        file_name TEXT NOT NULL,
+        file_hash TEXT NOT NULL UNIQUE,
+        status TEXT NOT NULL CHECK (status IN ('reading', 'stopped', 'done')),
+        failure TEXT,
+        pages_done INTEGER NOT NULL,
+        pages_total INTEGER NOT NULL,
+        input_tokens INTEGER NOT NULL DEFAULT 0,
+        output_tokens INTEGER NOT NULL DEFAULT 0,
+        started_at INTEGER NOT NULL,
+        heard_at INTEGER NOT NULL,
+        finished_at INTEGER
+    );
+    CREATE TABLE import_pages (
+        recipe_id INTEGER PRIMARY KEY REFERENCES recipes(id) ON DELETE CASCADE,
+        import_id INTEGER NOT NULL REFERENCES imports(id),
+        page_text TEXT NOT NULL
+    );
+    CREATE TABLE import_missed (
+        import_id INTEGER NOT NULL REFERENCES imports(id),
+        page INTEGER NOT NULL,
+        PRIMARY KEY (import_id, page)
+    );
+    ",
 ];
 
 /// The database at `path`, created with its folder when missing, and
@@ -332,7 +362,8 @@ fn before(path: &Path, version: usize) -> PathBuf {
     PathBuf::from(name)
 }
 
-/// Every recipe as the Library lists it: favourites first, then by title.
+/// Every recipe as the Library lists it, those waiting to be checked left
+/// out: favourites first, then by title.
 pub fn list(db: &Connection) -> Result<Vec<Summary>> {
     let mut tags = by_recipe(
         db,
@@ -349,7 +380,7 @@ pub fn list(db: &Connection) -> Result<Vec<Summary>> {
     )?;
     let mut query = db.prepare(
         "SELECT id, title, servings, servings_max, serving_label, protein_g, favourite
-         FROM recipes ORDER BY favourite DESC, title COLLATE NOCASE, id",
+         FROM recipes WHERE NOT queued ORDER BY favourite DESC, title COLLATE NOCASE, id",
     )?;
     let rows = query.query_map([], |r| {
         Ok(Summary {
@@ -533,6 +564,13 @@ fn texts(db: &Connection, sql: &str, id: i64) -> Result<Vec<String>> {
 /// Keeps a new recipe and answers its id.
 pub fn create(db: &Connection, recipe: &Clean) -> Result<i64> {
     let tx = db.unchecked_transaction()?;
+    let id = insert(&tx, recipe)?;
+    tx.commit()?;
+    Ok(id)
+}
+
+/// `create` as part of a larger change.
+pub fn insert(tx: &Transaction, recipe: &Clean) -> Result<i64> {
     let now = now();
     tx.execute(
         "INSERT INTO recipes (title, description, servings, servings_max, serving_label,
@@ -554,8 +592,7 @@ pub fn create(db: &Connection, recipe: &Clean) -> Result<i64> {
         ],
     )?;
     let id = tx.last_insert_rowid();
-    insert_owned(&tx, id, recipe)?;
-    tx.commit()?;
+    insert_owned(tx, id, recipe)?;
     Ok(id)
 }
 
@@ -563,6 +600,13 @@ pub fn create(db: &Connection, recipe: &Clean) -> Result<i64> {
 /// its photos and when it was made. False when there is no recipe `id`.
 pub fn update(db: &Connection, id: i64, recipe: &Clean) -> Result<bool> {
     let tx = db.unchecked_transaction()?;
+    let is_kept = replace(&tx, id, recipe)?;
+    tx.commit()?;
+    Ok(is_kept)
+}
+
+/// `update` as part of a larger change.
+pub fn replace(tx: &Transaction, id: i64, recipe: &Clean) -> Result<bool> {
     let changed = tx.execute(
         "UPDATE recipes SET title = ?2, description = ?3, servings = ?4, servings_max = ?5,
                 serving_label = ?6, calories = ?7, protein_g = ?8, carbs_g = ?9, fat_g = ?10,
@@ -596,8 +640,7 @@ pub fn update(db: &Connection, id: i64, recipe: &Clean) -> Result<bool> {
     ] {
         tx.execute(&format!("DELETE FROM {table} WHERE recipe_id = ?1"), [id])?;
     }
-    insert_owned(&tx, id, recipe)?;
-    tx.commit()?;
+    insert_owned(tx, id, recipe)?;
     Ok(true)
 }
 
@@ -616,12 +659,7 @@ fn insert_owned(tx: &Transaction, id: i64, recipe: &Clean) -> Result<()> {
             Some(tx.last_insert_rowid())
         };
         for line in &group.ingredients {
-            let link = names.link(&Line {
-                name: line.name.clone(),
-                unit: line.unit.clone(),
-                quantity: line.quantity,
-                quantity_max: line.quantity_max,
-            });
+            let link = names.link(&Line::of(line));
             tx.execute(
                 "INSERT INTO recipe_ingredients (recipe_id, group_id, position, quantity,
                      quantity_max, unit, name, preparation, note, optional, source_text,
@@ -710,17 +748,23 @@ pub fn set_photo(db: &Connection, id: i64, photo: &Photo) -> Result<Option<Vec<S
         id,
     )?;
     tx.execute("DELETE FROM recipe_photos WHERE recipe_id = ?1", [id])?;
-    tx.execute(
-        "INSERT INTO recipe_photos (recipe_id, position, file, width, height, is_cover)
-         VALUES (?1, 0, ?2, ?3, ?4, 1)",
-        params![id, photo.file, photo.width, photo.height],
-    )?;
+    insert_photo(&tx, id, photo)?;
     tx.execute(
         "UPDATE recipes SET updated_at = ?2 WHERE id = ?1",
         params![id, now()],
     )?;
     tx.commit()?;
     Ok(Some(replaced))
+}
+
+/// Gives recipe `id`, which has none, its cover.
+pub fn insert_photo(tx: &Transaction, id: i64, photo: &Photo) -> Result<()> {
+    tx.execute(
+        "INSERT INTO recipe_photos (recipe_id, position, file, width, height, is_cover)
+         VALUES (?1, 0, ?2, ?3, ?4, 1)",
+        params![id, photo.file, photo.width, photo.height],
+    )?;
+    Ok(())
 }
 
 /// Whether any recipe still shows the photo `file`; the same image added to
@@ -737,7 +781,7 @@ pub fn photo_in_use(db: &Connection, file: &str) -> Result<bool> {
 }
 
 /// Unix seconds.
-fn now() -> i64 {
+pub fn now() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
