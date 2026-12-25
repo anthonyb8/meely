@@ -112,15 +112,18 @@
 
   /** Keeps what was changed on a waiting recipe, which stays in the queue. */
   async function keep() {
-    if (loaded === null || !isChanged()) return;
+    if (!isReview || loaded === null) return;
     const own = loaded.id;
-    const now = draft();
-    await saveRecipe(own, now);
-    kept = JSON.stringify(now);
-    if (photo) {
-      await uploadPhoto(own, photo);
-      photo = null;
+    if (isChanged()) {
+      const now = draft();
+      await saveRecipe(own, now);
+      kept = JSON.stringify(now);
+      if (photo) {
+        await uploadPhoto(own, photo);
+        photo = null;
+      }
     }
+    // Also when nothing differs any more: what was held has been put back.
     unkept.delete(own);
   }
 
@@ -134,7 +137,7 @@
   /** Keeps the changes as the browser goes back, which cannot be held up;
    *  what cannot be saved waits for the recipe to be opened again. */
   function keepOnTheWayOut() {
-    if (loaded === null || !isChanged()) return;
+    if (loaded === null) return;
     const { id: own, title } = loaded;
     const held = { title, draft: draft(), photo };
     keep().catch((err: unknown) => unkept.set(own, { ...held, why: whyNot(err) }));
@@ -261,7 +264,7 @@
       serving_label: servingLabel.trim() || null,
       ...macros,
       favourite,
-      tags: tags.split(","),
+      tags: tags.split(",").map((tag) => tag.trim()),
       groups: groups.map((g) => ({
         name: g.name,
         ingredients: g.rows.map((r) => ({

@@ -209,3 +209,31 @@ test("a photo that is refused does not say the words were", async ({ page }) => 
   await expect(page.getByRole("alert")).toHaveText("meely could not keep that photo. The rest is saved.");
   expect(library.recipes.get(2)?.title).toBe("Harissa tray");
 });
+
+for (const way of ["the arrow", "the phone's own back"]) {
+  test(`putting a held change back as it was lets go of it, leaving by ${way}`, async ({ page }) => {
+    const library = kitchen();
+    const recipe = library.recipes.get(2);
+    if (recipe) recipe.tags = ["chicken", "rice"];
+    await library.serve(page);
+    const title = page.getByLabel("Title");
+    const alert = page.getByRole("alert");
+    await page.goto("/import");
+    await page.getByRole("link", { name: "Harissa traybake" }).click();
+    await title.fill("");
+    await page.goBack();
+    await expect(alert).toContainText("Your changes to Harissa traybake are not saved yet.");
+
+    await expect(title).toHaveCount(0);
+    await page.getByRole("link", { name: "Harissa traybake" }).click();
+    await expect(title).toHaveValue("");
+    await expect(page.getByLabel("Tags")).toHaveValue("chicken, rice");
+    await title.fill("Harissa traybake");
+    if (way === "the arrow") await page.getByRole("button", { name: "Back" }).last().click();
+    else await page.goBack();
+    await expect(title).toHaveCount(0);
+    await expect(alert).toHaveCount(0);
+    await page.getByRole("link", { name: "Harissa traybake" }).click();
+    await expect(title).toHaveValue("Harissa traybake");
+  });
+}
