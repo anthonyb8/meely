@@ -1,0 +1,14 @@
+{
+  "name": "meely",
+  "short_name": "meely",
+  "description": "Plan the week's meals and what to buy for them.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#292828",
+  "theme_color": "#292828",
+  "icons": [
+    { "src": "/icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
